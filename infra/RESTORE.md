@@ -634,8 +634,8 @@ two peppers, **rotation means re-issuing every PIN**:
    page and Kuumbai delivers them by name; `verify-db.sh hardening` shows the
    progress: `driver-pin-hash-versions-per-school` (its `no_pin` column
    counts active drivers with no PIN at all) and
-   `driver-last-sign-in-per-school` (a sign-in after the rotation proves that
-   driver's new PIN).
+   `driver-last-sign-in-per-school` (a `last_pin_sign_in_at` after the
+   rotation proves that driver's new PIN).
 5. Record it. SSM keeps the previous value as an older version
    (`aws ssm get-parameter-history`), the way back if the deploy fails before
    any PIN is re-issued. A default-region copy that still exists is now stale:

@@ -532,3 +532,83 @@ def test_the_failure_rows_carry_no_more_than_school_source_and_time(client, scho
     assert columns == ["school_id", "source", "attempted_at"]
     assert latest["source"] == "testclient"
     assert latest["attempted_at"] > dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)
+
+
+# --- The last PIN sign-in outlives its session (migration 018) ---------------------------
+
+
+def test_the_last_pin_sign_in_survives_the_nightly_session_purge(client, schools, monkeypatch):
+    # The 1b finding: driver-last-sign-in-per-school read max(auth_sessions
+    # .created_at), and the nightly job deletes a session 7 days after it
+    # expires, so a driver who signed in more than a week ago read null, the
+    # same as one who never had. The sign-in now stamps the account.
+    from app import verify_handler
+    from app.dao.retention_dao import delete_expired_sessions
+
+    school = schools[2]
+    pin = driver_pin()
+    driver = new_driver(client, school, pin, "018")
+    never = new_driver(client, school, driver_pin(), "018-never")
+
+    assert signed_in_as(client, pin, school) == driver
+    with db() as conn:
+        stamp = conn.execute(
+            "select last_pin_sign_in_at from app_users where id = %s", (driver,)
+        ).fetchone()["last_pin_sign_in_at"]
+        (session,) = conn.execute(
+            "select created_at from auth_sessions where user_id = %s", (driver,)
+        ).fetchall()
+        email = conn.execute(
+            "select email from app_users where id = %s", (driver,)
+        ).fetchone()["email"]
+    # Written in the session's own transaction: the same instant.
+    assert stamp is not None and stamp == session["created_at"]
+
+    # A password sign-in by the same driver proves no PIN: the stamp holds.
+    by_password = client.post("/api/auth/login", json={"email": email, "password": "test1234."})
+    assert by_password.status_code == 200, by_password.text
+    with db() as conn:
+        assert conn.execute(
+            "select last_pin_sign_in_at from app_users where id = %s", (driver,)
+        ).fetchone()["last_pin_sign_in_at"] == stamp
+
+        # Eight days later the nightly job's own statement deletes every
+        # session of the driver (looped as the job loops a batch).
+        conn.execute(
+            "update auth_sessions set expires_at = now() - interval '8 days' where user_id = %s",
+            (driver,),
+        )
+        while delete_expired_sessions(conn, 500) == 500:
+            pass
+        assert conn.execute(
+            "select count(*) as n from auth_sessions where user_id = %s", (driver,)
+        ).fetchone()["n"] == 0
+
+    monkeypatch.setenv("DATABASE_URL", DSN)
+    result = verify_handler.handler({"checks": "hardening"})
+    (check,) = [e for e in result["results"] if e["label"] == "driver-last-sign-in-per-school"]
+    assert "error" not in check, check
+    rows = {r["user_id"]: r for r in check["rows"] if r["school_id"] == school}
+    assert rows[driver]["last_pin_sign_in_at"] == str(stamp)
+    assert rows[never]["last_pin_sign_in_at"] is None
+    # Never-signed-in drivers first within the school.
+    assert list(rows).index(never) < list(rows).index(driver)
+
+
+def test_a_legacy_pin_sign_in_is_stamped_in_the_upgrade_transaction(client, schools):
+    # The pin_upgrade path: the legacy global hash is rewritten to the salted
+    # form, and the stamp lands in the same transaction as the session.
+    school = schools[2]
+    pin = driver_pin()
+    driver = legacy_driver(school, pin, "018-legacy")
+
+    assert signed_in_as(client, pin, school) == driver
+    assert pin_hash_of(driver).startswith("v2:")
+    with db() as conn:
+        stamp = conn.execute(
+            "select last_pin_sign_in_at from app_users where id = %s", (driver,)
+        ).fetchone()["last_pin_sign_in_at"]
+        (session,) = conn.execute(
+            "select created_at from auth_sessions where user_id = %s", (driver,)
+        ).fetchall()
+    assert stamp is not None and stamp == session["created_at"]

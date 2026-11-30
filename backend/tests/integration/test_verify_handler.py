@@ -276,7 +276,7 @@ def test_hardening_check_set_runs_clean_on_a_database_at_017(verify):
             row["active_driver_memberships"]
         ), row
     for row in by_label["driver-last-sign-in-per-school"]["rows"]:
-        assert set(row) == {"school_id", "user_id", "last_session_at"}
+        assert set(row) == {"school_id", "user_id", "last_pin_sign_in_at"}
     several = by_label["drivers-with-several-driver-memberships"]["rows"][0]
     assert several["users"] == len(several["user_ids"])
     assert {r["tbl"] for r in by_label["stale-sessions"]["rows"]} == {

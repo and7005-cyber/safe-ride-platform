@@ -77,6 +77,7 @@ class FakeAuthDao:
         self.failures: list[dict] = []
         self.session_schools: dict[str, str | None] = {}
         self.upgrades: list[tuple] = []
+        self.pin_sign_ins: list[str] = []
         self.sessions: dict[str, str] = {}
         self.revoked_all_for: list[str] = []
         self.kept_sessions: list[tuple[str, str]] = []
@@ -155,7 +156,12 @@ class FakeAuthDao:
 
     # sessions ----------------------------------------------------------------
 
-    def create_session(self, user_id, token_hash, ttl_hours=16, *, last_school_id=None, pin_upgrade=None):
+    def create_session(
+        self, user_id, token_hash, ttl_hours=16, *,
+        last_school_id=None, pin_upgrade=None, pin_sign_in=False,
+    ):
+        if pin_sign_in:
+            self.pin_sign_ins.append(user_id)
         if pin_upgrade is not None:
             legacy, salted = pin_upgrade
             if self.users[user_id]["pin_hash"] == legacy:
@@ -335,6 +341,15 @@ def test_signup_issues_no_session_and_links_nothing(service, accounts, transport
 def test_pin_login_single_match(service):
     result = service.pin_login("1234", SCHOOL_A)
     assert result["user"]["role"] == "driver"
+
+
+def test_only_a_pin_sign_in_stamps_the_last_pin_sign_in(service):
+    # Migration 018: the stamp outlives the session (the nightly job deletes
+    # sessions); a password sign-in proves no PIN and leaves it alone.
+    service.login("admin@test.com", "test1234.")
+    assert service.dao.pin_sign_ins == []
+    driver = service.pin_login("1234", SCHOOL_A)["user"]["id"]
+    assert service.dao.pin_sign_ins == [driver]
 
 
 def test_pin_login_unknown_pin_rejected(service):

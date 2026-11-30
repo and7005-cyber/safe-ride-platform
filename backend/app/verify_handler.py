@@ -465,7 +465,9 @@ _CHECK_SETS["gps"] = [
 #   drivers-with-several-driver-memberships  should be 0 before 1b: a PIN
 #                                            holder drives at one school only
 #   schools-without-driver-code              should be 0
-#   driver-last-sign-in-per-school           drivers to chase before 1b
+#   driver-last-sign-in-per-school           last PIN sign-in per active
+#                                            driver (018); null = none since
+#                                            018 bar its backfill: chase them
 #   pin-lock-state                           failures in the 15-minute window
 #   notifications-past-90-days               falls to 0 after the nightly job
 #   stale-sessions                           falls to 0 after the nightly job
@@ -600,14 +602,14 @@ _CHECK_SETS["hardening"] = [
         NO_PARAM,
     ),
     (
-        # Never signed in first: the drivers to reach before 1b's re-issue.
+        # The account's stamp (018), not auth_sessions: the nightly job
+        # deletes a session 7 days after it expires. No PIN sign-in first.
         "driver-last-sign-in-per-school",
-        "select m.school_id, m.user_id, max(a.created_at) as last_session_at"
+        "select m.school_id, m.user_id, u.last_pin_sign_in_at"
         " from school_memberships m"
-        " left join auth_sessions a on a.user_id = m.user_id"
+        " join app_users u on u.id = m.user_id"
         f" where {_ACTIVE_DRIVER}"
-        " group by m.school_id, m.user_id"
-        " order by m.school_id, last_session_at nulls first, m.user_id",
+        " order by m.school_id, u.last_pin_sign_in_at nulls first, m.user_id",
         NO_PARAM,
     ),
     (

@@ -78,8 +78,8 @@ def test_double_apply_is_a_noop(conn):
 def test_migration_017_double_applies_cleanly(conn):
     # The migrate Lambda's path: the whole file as ONE implicit transaction
     # (simple-query exec_, where SET LOCAL holds), against the populated
-    # database that already carries 017. The newest file, so nothing later
-    # needs re-applying afterwards.
+    # database that already carries 017. Nothing later (018 adds one column)
+    # depends on what 017 recreates, so nothing needs re-applying afterwards.
     from psycopg.pq import ExecStatus
 
     sql = (MIGRATIONS_DIR / "017_account_hardening.sql").read_text()

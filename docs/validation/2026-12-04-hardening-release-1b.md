@@ -810,6 +810,13 @@ Read at 11:30–11:36Z (+47 h) and at 12:23Z (+48 h):
   job deletes once expired for 7 days: after the first run every Msingi Bora
   driver reads `null`, which the checklist calls "never signed in". The
   check or its wording needs fixing before it is used to find drivers.
+  **Fixed in code, not deployed** (branch `fix/driver-last-sign-in`):
+  migration 018 adds `app_users.last_pin_sign_in_at`, which a PIN sign-in
+  stamps in the session's own transaction and the retention job never
+  deletes; the check reads it (as `last_pin_sign_in_at`) and 018 backfills
+  it from the PIN sign-in sessions that still exist when it applies (an
+  older sign-in stays null). Deploy steps: the checklist's "Shipping the
+  driver-last-sign-in fix".
 - **Stale tabs:** a tab or app opened before a frontend deploy keeps the old
   screens until it is closed. A 1a tab on 1b cannot set a PIN; offices and
   drivers need the "close it completely and open it again" line.
@@ -843,8 +850,9 @@ daily spend unchanged.
 - **Before the first route day** (the checklist's freeze readiness
   check, two working days before the term; it carries into Release 2's
   record), with the first school morning's reads: database connections
-  at the peak, the drivers' sign-ins and the `gps` trail rows. Fix
-  `driver-last-sign-in-per-school` first ("Findings").
+  at the peak, the drivers' sign-ins and the `gps` trail rows. Deploy
+  the `driver-last-sign-in-per-school` fix (migration 018, "Findings")
+  first, before the schools' drivers sign in for the term.
 - The checklist follow-ups in "Findings and follow-ups".
 - The Samsung Internet check before Release 2 enforces the CSP (the 1a
   record).
