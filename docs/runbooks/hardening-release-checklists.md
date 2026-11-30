@@ -546,7 +546,8 @@ No-Go — infra/README.md, "Database checks"):
   the baselines Release 1b's gates read:
   - `drivers-with-several-driver-memberships`: `users` 0;
   - `driver-last-sign-in-per-school`: the rows with a null
-    `last_session_at` are the drivers to chase before 1b's PIN re-issue;
+    `last_pin_sign_in_at` (`last_session_at` before migration 018) are the
+    drivers to chase before 1b's PIN re-issue;
   - `driver-pin-hash-versions-per-school`: every PIN legacy
     (`legacy_hmac`), `salted_v2` 0;
   - `unverified-parent-accounts-by-age`: every bucket 0;
@@ -680,9 +681,11 @@ deploy", item 8.
     --query 'sort_by(Datapoints, &Timestamp)[].[Timestamp,Sum]' --output table
   ```
 - **After the first school morning:** `./scripts/verify-db.sh hardening` →
-  `driver-last-sign-in-per-school` has advanced for the drivers who drove,
-  and `./scripts/verify-db.sh gps` → `trail-rows-per-run-today` has rows for
-  the morning's runs.
+  `driver-last-sign-in-per-school` shows a `last_pin_sign_in_at` for every
+  driver who drove (the account's last PIN sign-in, migration 018; it moves
+  only when the driver signs in again, so a driver still signed in from the
+  day before keeps the earlier time), and `./scripts/verify-db.sh gps` →
+  `trail-rows-per-run-today` has rows for the morning's runs.
 - **ERROR lines** at +1 h, +4 h, +24 h and +48 h, over the three groups
   (set the start to the previous search):
 
@@ -807,7 +810,8 @@ the deploy session.
    - `driver-pin-hash-versions-per-school`: every PIN `legacy_hmac`,
      `salted_v2` 0; any `no_pin` driver gets a PIN on the day.
    - `driver-last-sign-in-per-school`: the drivers to reach by name (a null
-     `last_session_at` has never signed in).
+     `last_pin_sign_in_at`, `last_session_at` before migration 018, has no
+     PIN sign-in on record).
    - `unverified-parent-accounts-by-age`: every bucket 0 — accounts made by
      old code are grandfathered (D1), so there is no 018 to promote them.
    - `token-rows-by-purpose`: the `verify` row all 0.
@@ -1336,8 +1340,38 @@ first 48 hours"), plus:
 
 **Before the first route day** (the plan's freeze readiness check, two
 working days before; it carries into Release 2's record): per school,
-drivers with a session newer than 1b (`driver-last-sign-in-per-school`) or
+drivers whose `last_pin_sign_in_at` is newer than 1b
+(`driver-last-sign-in-per-school`, which needs migration 018 deployed; null
+is no PIN sign-in since 018 applied, bar the sessions it backfilled from) or
 contact made; `no_pin` 0; `unverified-parent-accounts-by-age` `has_link`
 true 0; alarms `OK`, probes green, the heartbeat nightly; the SES state and
 `MAIL_ENABLED` decided again; the driver code re-sent with the installed-app
 wording; the guides match the live copy (`manualVocabulary` green).
+
+## Shipping the driver-last-sign-in fix (migration 018)
+
+Migration 018 adds `app_users.last_pin_sign_in_at`, which a PIN sign-in
+stamps and the nightly job never deletes; `driver-last-sign-in-per-school`
+reads it. It ships with the code that writes it, on a deploy of its own or
+with the next backend release, before the schools' drivers sign in for the
+term. From `infra/`:
+
+- **Before:** no open runs (the deploy's guard refuses otherwise); save
+  `./scripts/verify-db.sh --strict hardening` to the record (the old check's
+  `last_session_at` rows are the baseline); `export MAIL_ENABLED=true`, as on
+  every backend deploy since 1b.
+- **The window:** `deploy-backend.sh` swaps the code before it migrates, so
+  a PIN sign-in in the seconds between fails (500) and is retried.
+- **Go:** the migrate result lists `018_driver_last_pin_sign_in` under
+  `applied`; `./scripts/verify-db.sh --strict hardening` exits 0 and
+  `driver-last-sign-in-per-school` rows carry `last_pin_sign_in_at`, set for
+  every baseline driver whose newest surviving session was a PIN sign-in;
+  one PIN sign-in by the test driver (the operator's, by hand) stamps that
+  driver's row.
+- **No-Go:** a failed migrate leaves the new code live and every PIN
+  sign-in failing until 018 applies. Re-run `deploy-backend.sh` at once
+  (with no stack changes it goes straight to the migrate step); if 018
+  still cannot take its lock, redeploy the previous release tag, which never
+  touches the column, and leave the column in place.
+- **After the first nightly run:** a driver stamped before it is still
+  stamped after it (`last-retention-run` `ok`).

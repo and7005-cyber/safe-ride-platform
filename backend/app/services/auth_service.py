@@ -182,9 +182,12 @@ class AuthService:
         # the account menus hide Change password for it and the server
         # refuses the change (hardening U9). A PIN session also remembers the
         # school it signed in at, and carries the legacy-hash upgrade into
-        # the same transaction (hardening U10).
+        # the same transaction (hardening U10), with the account's last PIN
+        # sign-in stamp (migration 018).
         token = create_pin_session_token() if pin else create_session_token()
         extra: dict = {}
+        if pin:
+            extra["pin_sign_in"] = True
         if school_id is not None:
             extra["last_school_id"] = school_id
         if pin_upgrade is not None:

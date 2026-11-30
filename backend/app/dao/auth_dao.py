@@ -192,15 +192,24 @@ class AuthDao:
         *,
         last_school_id: str | None = None,
         pin_upgrade: tuple[str, str] | None = None,
+        pin_sign_in: bool = False,
     ) -> None:
         """One session row. A PIN sign-in (hardening U10) stamps the bound
         school as the session's ``last_school_id`` and, after a match on the
         legacy global hash, rewrites that row to the school-salted form in
         the SAME transaction (``pin_upgrade`` = (legacy hash, salted hash)) —
-        see upgrade_pin_hash."""
+        see upgrade_pin_hash. It also stamps the account's
+        ``last_pin_sign_in_at`` (migration 018) at the session's own instant:
+        the nightly job deletes sessions, never the stamp, so the hardening
+        check ``driver-last-sign-in-per-school`` keeps it."""
         with get_connection() as conn:
             if pin_upgrade is not None:
                 upgrade_pin_hash(conn, user_id, *pin_upgrade)
+            if pin_sign_in:
+                conn.execute(
+                    "update app_users set last_pin_sign_in_at = now() where id = %s",
+                    (user_id,),
+                )
             conn.execute(
                 """
                 insert into auth_sessions (user_id, token_hash, expires_at, last_school_id)
