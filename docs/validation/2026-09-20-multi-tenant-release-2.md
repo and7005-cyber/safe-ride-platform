@@ -11,7 +11,7 @@
 | Gate | Observed | Verdict |
 |---|---|---|
 | `verify-db.sh migrations` lists 013 | `013_tenancy_schema` applied; 001–012 skipped | **GO** |
-| Migrate output | `applied: ["013_tenancy_schema"]`, role synced, seeds skipped; **provider bootstrap v1 applied — `created:and7005+kuumbai@gmail.com`, `created:and7005+kuumbai2@gmail.com`** | **GO** |
+| Migrate output | `applied: ["013_tenancy_schema"]`, role synced, seeds skipped; **provider bootstrap v1 applied — `created:` for both Kuumbai provider accounts (addresses kept out of this record)** | **GO** |
 | Preflight counts unchanged | Identical to the Release 1 contract, plus the two expected deltas of the bootstrap itself: users-by-role gains `(none): 2` (provider accounts hold no legacy role row); everything else byte-for-byte (2 schools, 32 Msingi students, Greenfield's 14 runs + 1 plan, 2 demo identities, 0 open runs, 0 NULL scopes on pre-013 columns) | **GO** |
 | API health unchanged | `https://api.saferidelive.co.ke/api/health` → `{"status":"ok"}` | **GO** |
 | Full certification on the expanded schema | Certified at the boundary commit during the branch build (suites green at `d279a44` and at every commit after; final branch certification 2026-08-28) | **GO** |

@@ -18,12 +18,12 @@
 |---|---|---|
 | Manual snapshot taken, id recorded | above, available pre-deploy | **GO** |
 | Migrate output | `applied: ["014_tenancy_data_move"]`, status ok — every pin passed, one transaction; bootstrap correctly skipped (v1 applied) | **GO** |
-| Numbers match the contract and the move log | before: 2 buses / 4 routes / 32 students / 33 runs / 64 incidents / 9 users → after: 2 / 4 / 32 / **19** / **48** / 9. Deleted: **14 Greenfield runs** (= the recorded contract), **1 fleet plan**, **16 run-linked demo incidents**. `demo_disabled = ["and7005@yahoo.it"]` exactly | **GO** |
+| Numbers match the contract and the move log | before: 2 buses / 4 routes / 32 students / 33 runs / 64 incidents / 9 users → after: 2 / 4 / 32 / **19** / **48** / 9. Deleted: **14 Greenfield runs** (= the recorded contract), **1 fleet plan**, **16 run-linked demo incidents**. `demo_disabled` holds exactly one address, the seeded demo driver's | **GO** |
 | No NULL scope outside audit | all 13 school-owned tables report zero | **GO** |
 | Greenfield absent | school-rows = 1 (Msingi Bora, code **MSB-001**); greenfield-row (by name) = 0 | **GO** |
 | Provider count = 2 | active_providers = 2 | **GO** |
 | Interim director signs in | `admin@test.com` login 200 with token (SSM credential, never displayed), `/me` role `admin`, session logged out after the check; admin **not** disabled | **GO** |
-| Driver PIN sign-in | Not exercisable by the operator (real drivers' PINs are their own secrets; the demo driver is disabled by design). The PIN path's code is byte-identical this release and all active drivers' hashes are untouched (app_users count unchanged; only `and7005@yahoo.it` disabled). **Pilot confirms with the first morning sign-in — inside the restore window.** | **GO, with morning confirmation** |
+| Driver PIN sign-in | Not exercisable by the operator (real drivers' PINs are their own secrets; the demo driver is disabled by design). The PIN path's code is byte-identical this release and all active drivers' hashes are untouched (app_users count unchanged; only the seeded demo driver disabled). **Pilot confirms with the first morning sign-in — inside the restore window.** | **GO, with morning confirmation** |
 | API health | `{"status":"ok"}` | **GO** |
 
 ## Notes

@@ -12,8 +12,8 @@
 ## Prerequisite: provider bootstrap
 
 `scripts/provider-bootstrap.sh` run for two Kuumbai accounts
-(`and7005+kuumbai@gmail.com`, `and7005+kuumbai2@gmail.com`, both
-"Andrea Natali"). Created `/saferide/totp-pepper` (once), wrote
+(two plus-addressed variants of the operator's own mailbox, kept out of this
+public record). Created `/saferide/totp-pepper` (once), wrote
 `/saferide/provider-bootstrap` **version 1** (af-south-1), stored both
 initial passwords as their own SecureStrings (names printed by the script;
 never on screen or in this repo). First real run surfaced two script bugs —
@@ -41,8 +41,8 @@ password parameter path — fixed in `2656fe1` before the successful run.
   live_students was empty — a truncated display of the check output, not the
   data. The full row set always carried Msingi's 32 students.)*
 - **audit-by-school:** Msingi 2 (audit is excluded from the move pins).
-- **demo-identities present:** `admin@test.com`, `and7005@yahoo.it` (neither
-  drives a live bus). `and7005@gmail.com`, `francis@saferide.test`,
+- **demo-identities present:** `admin@test.com` and the seeded demo driver (neither
+  drives a live bus). The seeded demo parent, `francis@saferide.test` and
   `mary@saferide.test` **do not exist in production**.
 - **open-runs:** 0.
 
