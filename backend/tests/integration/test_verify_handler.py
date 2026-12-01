@@ -6,8 +6,9 @@ the Lambda has no API route by design, so there is nothing to drive over HTTP).
 Covers: the check-set allowlist (unknown sets rejected with the valid list),
 school_id validation, every registered check set returning JSON-serializable
 rows against the migrated local database, the migration-011 checks agreeing
-with what migration 011 actually shipped, and the server-enforced read-only
-session (an INSERT through the handler's own connection factory must fail).
+with what migration 011 actually shipped, the demo-identity checks reading the
+move log's disabled list, and the server-enforced read-only session (an
+INSERT through the handler's own connection factory must fail).
 """
 
 import json
@@ -139,6 +140,44 @@ def test_tenancy_preflight_reports_the_local_state(verify):
     assert {r["name"] for r in schools} >= {"Greenfield Academy", "IT Second School"}
     assert by_label["demo-identities"]["rows"], "seed identities should be visible"
     json.dumps(result)
+
+
+def test_demo_identity_checks_report_what_the_move_log_disabled(verify):
+    # Production's demo-disable list lives in its own 'move' row, not in the
+    # source: an address that row records is reported by both checks, and an
+    # address neither in the seed demo list nor in the row is not.
+    suffix = uuid.uuid4().hex[:8]
+    moved = f"it-moved-{suffix}@example.test"
+    bystander = f"it-bystander-{suffix}@example.test"
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute(
+            "insert into app_users (email, password_hash, full_name, disabled_at) "
+            "values (%s, 'x', 'IT Moved Demo', now()), (%s, 'x', 'IT Bystander', null)",
+            (moved, bystander),
+        )
+        log_id = conn.execute(
+            "insert into tenancy_move_log (phase, detail) values ('move', "
+            "jsonb_build_object('demo_disabled', jsonb_build_array(%s::text))) returning id",
+            (moved,),
+        ).fetchone()[0]
+    try:
+        def rows(checks, label):
+            result = verify.handler({"checks": checks})
+            assert result["status"] == "ok", result
+            entry = next(e for e in result["results"] if e["label"] == label)
+            assert "error" not in entry, entry
+            return {r["email"]: r for r in entry["rows"]}
+
+        demo = rows("tenancy-preflight", "demo-identities")
+        disabled = rows("tenancy-post-move", "disabled-identities")
+        assert demo[moved]["drives_live_bus"] is False
+        assert disabled[moved]["disabled"] is True
+        assert bystander not in demo and bystander not in disabled
+        assert {"admin@test.com", "francis@saferide.test", "mary@saferide.test"} <= set(disabled)
+    finally:
+        with psycopg.connect(DSN, autocommit=True) as conn:
+            conn.execute("delete from tenancy_move_log where id = %s", (log_id,))
+            conn.execute("delete from app_users where email in (%s, %s)", (moved, bystander))
 
 
 def test_tenancy_post_move_degrades_per_check_before_migration_013(verify):
