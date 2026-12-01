@@ -42,15 +42,6 @@ PRE_TENANCY_SCOPED_TABLES: tuple[str, ...] = (
     "live_runs",
 )
 
-# Seed-003 demo identities that the data move disables in production (U4).
-SEED_DEMO_EMAILS: tuple[str, ...] = (
-    "admin@test.com",
-    "and7005@gmail.com",
-    "and7005@yahoo.it",
-    "francis@saferide.test",
-    "mary@saferide.test",
-)
-
 # The empty demo school row production still holds beside the pilot's data.
 # The LOCAL seed's Greenfield id only. Production's Greenfield row carries a
 # different id, so migration 014 and the verify checks resolve the demo school

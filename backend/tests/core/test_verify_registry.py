@@ -3,6 +3,7 @@ D14). Pure unit tests: a fake connection records what would be sent, and the
 validation paths must answer before any connection opens."""
 
 import datetime as dt
+import re
 
 import pytest
 
@@ -74,6 +75,17 @@ def test_the_existing_sets_keep_their_parameter_kinds():
         "hardening": ["none"],
         "restore-compare": ["timestamp"],
     }
+
+
+def test_no_check_names_an_email_address_beyond_the_seed_demo_ones():
+    # The repository is public. The only addresses the registry may spell out
+    # are the seed's demo ones that belong to no person; any other demo
+    # identity is read from the production move log when the check runs.
+    allowed = {"admin@test.com", "francis@saferide.test", "mary@saferide.test"}
+    address = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+    for name, entries in vh._CHECK_SETS.items():
+        for label, sql, _ in entries:
+            assert set(address.findall(sql)) <= allowed, (name, label)
 
 
 def test_restore_compare_covers_the_append_only_tables_by_their_time_column():

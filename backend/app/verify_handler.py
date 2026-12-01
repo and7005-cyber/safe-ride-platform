@@ -36,11 +36,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.core.config import get_settings
-from app.core.tenancy import (
-    GREENFIELD_SCHOOL_ID,
-    SCHOOL_OWNED_TABLES,
-    SEED_DEMO_EMAILS,
-)
+from app.core.tenancy import GREENFIELD_SCHOOL_ID, SCHOOL_OWNED_TABLES
 from app.dao.verification_sql import unverified_sql
 
 # The system retention default the `gps` set reports against (GPS plan U11):
@@ -239,6 +235,18 @@ _CHECK_SETS: dict[str, list[tuple[str, str, str]]] = {
 # objects an environment does not yet have (pre-013 columns, RLS grants) come
 # back as labeled per-check errors — observations, not crashes.
 
+# The demo identities the tenancy checks report on: the seed's demo addresses
+# that belong to no person, plus whichever addresses the production data move
+# (014) recorded as disabled in its move-log row. That second list comes from
+# the database, never this file: the repository is public, and the move's
+# demo-disable list held personal addresses. A database without a 'move' row
+# (a local stack, whose tail writes 'local-tail') reports the first list only.
+_DEMO_IDENTITY = (
+    "(u.email in ('admin@test.com', 'francis@saferide.test', 'mary@saferide.test')"
+    " or u.email in (select jsonb_array_elements_text(l.detail -> 'demo_disabled')"
+    " from tenancy_move_log l where l.phase = 'move'))"
+)
+
 _CHECK_SETS["tenancy-preflight"] = [
     (
         "school-rows",
@@ -263,7 +271,7 @@ _CHECK_SETS["tenancy-preflight"] = [
         "demo-identities",
         "select u.email, u.created_at, "
         "exists (select 1 from live_buses b where b.driver_id = u.id) as drives_live_bus "
-        "from app_users u where u.email in ('admin@test.com', 'and7005@gmail.com', 'and7005@yahoo.it', 'francis@saferide.test', 'mary@saferide.test') order by u.email",
+        f"from app_users u where {_DEMO_IDENTITY} order by u.email",
         NO_PARAM,
     ),
     (
@@ -297,8 +305,8 @@ _CHECK_SETS["tenancy-post-move"] = [
     ),
     (
         "disabled-identities",
-        "select email, disabled_at is not null as disabled from app_users "
-        "where email in ('admin@test.com', 'and7005@gmail.com', 'and7005@yahoo.it', 'francis@saferide.test', 'mary@saferide.test') order by email",
+        "select u.email, u.disabled_at is not null as disabled from app_users u "
+        f"where {_DEMO_IDENTITY} order by u.email",
         NO_PARAM,
     ),
     ("move-log", "select * from tenancy_move_log order by created_at", NO_PARAM),
@@ -757,7 +765,6 @@ _CHECK_SETS["restore-compare"] = [
 # The canonical list and the generated SQL must not drift.
 assert set(SCHOOL_OWNED_TABLES) == {'live_buses', 'live_routes', 'live_students', 'live_runs', 'live_fleet_plans', 'live_incidents', 'live_student_absences', 'live_communicated_stops', 'live_student_routes', 'live_route_stops', 'run_stops', 'run_absences', 'run_participation', 'run_positions', 'run_exceptions', 'run_exception_events', 'driver_action_keys'}
 assert GREENFIELD_SCHOOL_ID == '5cae0000-0000-0000-0000-000000000001'
-assert set(SEED_DEMO_EMAILS) == {'admin@test.com', 'and7005@gmail.com', 'and7005@yahoo.it', 'francis@saferide.test', 'mary@saferide.test'}
 
 
 def _database_url() -> str:
