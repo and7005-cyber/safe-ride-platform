@@ -47,6 +47,11 @@ DB_URL = os.environ.get(
 ADMIN = {"email": "admin@test.com", "password": "test1234."}
 DRIVER_PIN = "0322"  # seeded driver Daniel Kamau — bus Simba, Express 1 routes
 
+# Every bulk commit body carries the current dialog's marker (go-live U1): the
+# commit refuses a body without it, which only a tab opened before the release
+# still sends (see test_bulk_commit_without_the_check_marker_...).
+CHECKED = {"located_by_check": True}
+
 # Africa/Nairobi is UTC+3 year-round (no DST), so "today" is deterministic.
 NAIROBI_OFFSET = timedelta(hours=3)
 
@@ -206,7 +211,7 @@ def test_bulk_row_missing_emails_errors_that_row_only(client, admin_headers, san
     try:
         response = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"], "students": [
+            json={**CHECKED, "school_id": school["id"], "students": [
                 {"name": good_name, "grade": "G1", "parent_name": "Bulk Parent",
                  "parent_phone": "+254711000002", "parent_email": f"it-bulk-{marker}@test.local"},
                 {"name": bad_name, "grade": "G1", "parent_name": "Bulk Parent",
@@ -1082,7 +1087,7 @@ def test_bulk_ae8_triage_confirm_place_commit_and_draft_basis(client, admin_head
 
         committed = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"], "students": rows},
+            json={**CHECKED, "school_id": school["id"], "students": rows},
             headers=admin_headers,
         )
         assert committed.status_code == 200, committed.text
@@ -1149,7 +1154,7 @@ def test_bulk_duplicate_flagged_skip_noops_update_overwrites(client, admin_heade
     try:
         first = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"], "students": [original]},
+            json={**CHECKED, "school_id": school["id"], "students": [original]},
             headers=admin_headers,
         )
         assert first.status_code == 200 and first.json()["inserted"] == 1, first.text
@@ -1170,7 +1175,7 @@ def test_bulk_duplicate_flagged_skip_noops_update_overwrites(client, admin_heade
         # No choice -> the row errors, nothing inserted or updated.
         undecided = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"], "students": [original]},
+            json={**CHECKED, "school_id": school["id"], "students": [original]},
             headers=admin_headers,
         ).json()
         assert undecided["inserted"] == 0 and undecided["updated"] == 0
@@ -1180,7 +1185,7 @@ def test_bulk_duplicate_flagged_skip_noops_update_overwrites(client, admin_heade
         # Skip -> a no-op: same row count, contacts and home untouched.
         skipped = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"],
+            json={**CHECKED, "school_id": school["id"],
                   "students": [{**original, "duplicate_action": "skip"}]},
             headers=admin_headers,
         ).json()
@@ -1203,7 +1208,7 @@ def test_bulk_duplicate_flagged_skip_noops_update_overwrites(client, admin_heade
         }
         updated = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"], "students": [revised]},
+            json={**CHECKED, "school_id": school["id"], "students": [revised]},
             headers=admin_headers,
         ).json()
         assert updated["updated"] == 1 and updated["inserted"] == 0, updated
@@ -1233,7 +1238,7 @@ def test_bulk_identical_reupload_all_skipped_creates_zero_students(client, admin
     try:
         first = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"], "students": rows},
+            json={**CHECKED, "school_id": school["id"], "students": rows},
             headers=admin_headers,
         ).json()
         assert first["inserted"] == 2, first
@@ -1241,7 +1246,7 @@ def test_bulk_identical_reupload_all_skipped_creates_zero_students(client, admin
 
         again = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"],
+            json={**CHECKED, "school_id": school["id"],
                   "students": [{**r, "duplicate_action": "skip"} for r in rows]},
             headers=admin_headers,
         ).json()
@@ -1274,7 +1279,7 @@ def test_bulk_route_name_imports_without_assigning_and_notes_it(client, admin_he
 
         committed = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"], "students": [row]},
+            json={**CHECKED, "school_id": school["id"], "students": [row]},
             headers=admin_headers,
         )
         assert committed.status_code == 200, committed.text
@@ -1331,7 +1336,7 @@ def test_bulk_school_id_is_ignored_and_the_scope_school_wins(client, admin_heade
         )
         assert validated.status_code == 200, validated.text
         committed = client.post(
-            "/api/students/bulk", json={"students": [row]}, headers=admin_headers
+            "/api/students/bulk", json={**CHECKED, "students": [row]}, headers=admin_headers
         )
         assert committed.status_code == 200, committed.text
         assert committed.json()["inserted"] == 1, committed.text
@@ -1340,7 +1345,7 @@ def test_bulk_school_id_is_ignored_and_the_scope_school_wins(client, admin_heade
         row2 = _bulk_row(marker, 2, home_lat=-1.3, home_lng=36.8)
         stray = client.post(
             "/api/students/bulk",
-            json={"school_id": str(uuid.uuid4()), "students": [row2]},
+            json={**CHECKED, "school_id": str(uuid.uuid4()), "students": [row2]},
             headers=admin_headers,
         )
         assert stray.status_code == 200, stray.text
@@ -1367,7 +1372,7 @@ def test_bulk_two_same_named_rows_share_one_duplicate_flag(client, admin_headers
     try:
         seeded = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"],
+            json={**CHECKED, "school_id": school["id"],
                   "students": [_bulk_row(marker, 1, name=name,
                                          home_lat=-1.291, home_lng=36.812)]},
             headers=admin_headers,
@@ -1394,7 +1399,7 @@ def test_bulk_two_same_named_rows_share_one_duplicate_flag(client, admin_headers
         count_before = len(_student_rows(client, admin_headers))
         skipped = client.post(
             "/api/students/bulk",
-            json={"school_id": school["id"],
+            json={**CHECKED, "school_id": school["id"],
                   "students": [{**t, "duplicate_action": "skip"} for t in twins]},
             headers=admin_headers,
         ).json()
@@ -1419,3 +1424,384 @@ def test_bulk_duplicate_update_regenerates_each_route_exactly_once(monkeypatch):
                         lambda conn, rid: calls.append(str(rid)) or True)
     student_live_dao._regenerate_routes(None, ["r1", "r1", "r2", "r1"])
     assert sorted(calls) == ["r1", "r2"]
+
+
+# Import caps and a commit that never geocodes (go-live U1, hardening U15) ----
+#
+# The dialog validates in chunks of 50 and commits a whole file (at most 500
+# rows) once. The server holds both caps with an explicit 400 naming the cap
+# (not a pydantic list limit: its 422 list-shaped detail is unreadable in the
+# client). The commit carries the validate step's coordinates and makes no
+# geocoder call, so 500 rows fit inside the API's 30-second budget.
+
+BULK_VALIDATE_CAP = 50
+BULK_COMMIT_CAP = 500
+
+
+def _cap_row(marker: str, i: int, **overrides) -> dict:
+    """A valid bulk row WITH coordinates: triage and commit never geocode it."""
+    row = _bulk_row(
+        marker, i,
+        name=f"IT Cap {marker} {i}",
+        parent_email=f"it-cap-{marker}-{i}@saferide.test",
+        home_address=f"{i} Test Lane",
+        home_lat=-1.29 - (i % 50) * 0.001,
+        home_lng=36.81 + (i // 50) * 0.001,
+    )
+    row.update(overrides)
+    return row
+
+
+def _sweep_cap_rows(school_id: str, marker: str) -> None:
+    """Bulk-sized cleanup in one statement: hundreds of per-row API deletes
+    would dominate the suite's run time."""
+    with psycopg.connect(DB_URL, autocommit=True) as pg:
+        pg.execute(
+            "delete from live_students where school_id = %s and name like %s",
+            (school_id, f"IT Cap {marker} %"),
+        )
+
+
+def _cap_names(client, admin_headers, marker: str) -> list[str]:
+    return [s["name"] for s in _student_rows(client, admin_headers)
+            if s["name"].startswith(f"IT Cap {marker} ")]
+
+
+def test_bulk_validate_over_the_cap_is_a_400_naming_it(client, admin_headers):
+    marker = uuid.uuid4().hex[:6]
+    rows = [_cap_row(marker, i) for i in range(BULK_VALIDATE_CAP + 1)]
+    response = client.post(
+        "/api/students/bulk/validate", json={"students": rows}, headers=admin_headers
+    )
+    assert response.status_code == 400, response.text[:300]
+    detail = response.json()["detail"]
+    assert isinstance(detail, str), detail  # readable by the client's toast
+    assert str(BULK_VALIDATE_CAP) in detail, detail
+
+
+def test_bulk_validate_at_the_cap_is_accepted(client, admin_headers):
+    marker = uuid.uuid4().hex[:6]
+    rows = [_cap_row(marker, i) for i in range(BULK_VALIDATE_CAP)]
+    response = client.post(
+        "/api/students/bulk/validate", json={"students": rows}, headers=admin_headers
+    )
+    assert response.status_code == 200, response.text[:300]
+    triage = response.json()["rows"]
+    assert [t["index"] for t in triage] == list(range(BULK_VALIDATE_CAP))
+    assert {t["status"] for t in triage} == {"resolved"}
+
+
+def test_bulk_commit_over_the_cap_is_a_400_and_imports_nothing(client, admin_headers, sandbox):
+    marker = uuid.uuid4().hex[:6]
+    rows = [_cap_row(marker, i) for i in range(BULK_COMMIT_CAP + 1)]
+    try:
+        response = client.post(
+            "/api/students/bulk", json={**CHECKED, "students": rows}, headers=admin_headers,
+            timeout=60,
+        )
+        assert response.status_code == 400, response.text[:300]
+        detail = response.json()["detail"]
+        assert isinstance(detail, str), detail
+        assert str(BULK_COMMIT_CAP) in detail, detail
+        assert _cap_names(client, admin_headers, marker) == []
+    finally:
+        _sweep_cap_rows(sandbox["id"], marker)
+
+
+def test_bulk_commit_at_the_cap_imports_every_row_with_its_coordinates(
+    client, admin_headers, sandbox
+):
+    """500 rows that arrive with coordinates import in one request, each
+    keeping the pin it carried (the local-stack stand-in for 'a 500-row
+    import completes with the geocoder out of the path')."""
+    marker = uuid.uuid4().hex[:6]
+    rows = [_cap_row(marker, i) for i in range(BULK_COMMIT_CAP)]
+    try:
+        response = client.post(
+            "/api/students/bulk", json={**CHECKED, "students": rows}, headers=admin_headers,
+            timeout=60,
+        )
+        assert response.status_code == 200, response.text[:300]
+        body = response.json()
+        assert body["inserted"] == BULK_COMMIT_CAP, body
+        assert body["errors"] == [], body["errors"][:5]
+        with psycopg.connect(DB_URL) as pg:
+            stored = pg.execute(
+                "select name, home_lat, home_lng, provenance from live_students "
+                "where school_id = %s and name like %s",
+                (sandbox["id"], f"IT Cap {marker} %"),
+            ).fetchall()
+        assert len(stored) == BULK_COMMIT_CAP
+        sent = {r["name"]: (r["home_lat"], r["home_lng"]) for r in rows}
+        for name, lat, lng, provenance in stored:
+            assert (float(lat), float(lng)) == pytest.approx(sent[name])
+            assert provenance == "imported"
+    finally:
+        _sweep_cap_rows(sandbox["id"], marker)
+
+
+def test_bulk_commit_does_not_geocode_a_row_without_coordinates(client, admin_headers, sandbox):
+    """A row that reaches the commit with no coordinates (the triage could not
+    locate it and nobody placed a pin) imports WITHOUT a pin, even when its
+    address is one the fallback geocoder resolves: the commit never looks an
+    address up. Before go-live U1 the commit geocoded "Nairobi" again here."""
+    marker = uuid.uuid4().hex[:6]
+    located = _cap_row(marker, 1)
+    unpinned = _cap_row(marker, 2, home_address="Nairobi", home_lat=None, home_lng=None)
+    try:
+        response = client.post(
+            "/api/students/bulk", json={**CHECKED, "students": [located, unpinned]},
+            headers=admin_headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["inserted"] == 2, response.text
+        by_name = {s["name"]: s for s in _student_rows(client, admin_headers)}
+        kept = by_name[located["name"]]
+        assert float(kept["home_lat"]) == pytest.approx(located["home_lat"])
+        assert float(kept["home_lng"]) == pytest.approx(located["home_lng"])
+        bare = by_name[unpinned["name"]]
+        assert bare["home_address"] == "Nairobi"
+        assert bare["home_lat"] is None and bare["home_lng"] is None
+    finally:
+        _sweep_cap_rows(sandbox["id"], marker)
+
+
+class _RecordingBulkDao:
+    """Stands in for StudentLiveDao on the commit path: records each row the
+    commit would write, touches no database."""
+
+    def __init__(self) -> None:
+        self.inserted: list[dict] = []
+
+    def find_bulk_duplicates(self, scope, names):
+        return {}
+
+    def insert_bulk_student(self, scope, data):
+        self.inserted.append(dict(data))
+        return {"id": f"s-{len(self.inserted)}", "parent_links": 0}
+
+    def regenerate_routes(self, scope, route_ids):
+        return None
+
+    def record_import(self, scope, user, counts):
+        return None
+
+
+def test_bulk_commit_makes_zero_geocoder_calls(monkeypatch):
+    """In process, with the geocoder replaced by a recorder: a commit of
+    located rows and an unlocated one calls it zero times. Located rows keep
+    the coordinates they carried; the unlocated row is written without a pin."""
+    from fastapi import BackgroundTasks
+
+    from app.api import students_live
+    from app.core.scope import SchoolScope
+    from app.services import geo_service
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        geo_service, "geocode",
+        lambda address, **kwargs: calls.append(address) or {
+            "lat": -1.0, "lng": 36.0, "provider": "nominatim", "label": address,
+        },
+    )
+    fake = _RecordingBulkDao()
+    monkeypatch.setattr(students_live, "dao", fake)
+
+    marker = "zerogeo"
+    payload = students_live.BulkPayload(located_by_check=True, students=[
+        _cap_row(marker, 1),
+        _cap_row(marker, 2, home_address="Nairobi", home_lat=None, home_lng=None),
+    ])
+    scope = SchoolScope(user_id="u-1", school_id="school-1", role="director")
+    result = students_live.bulk_upload(
+        payload, BackgroundTasks(), scope=scope, user={"id": "u-1"}
+    )
+
+    assert calls == []
+    assert result["inserted"] == 2 and result["errors"] == [], result
+    located, unlocated = fake.inserted
+    assert (located["home_lat"], located["home_lng"]) == (
+        payload.students[0].home_lat, payload.students[0].home_lng,
+    )
+    assert unlocated["home_lat"] is None and unlocated["home_lng"] is None
+    assert "_geo_provider" not in located and "_geo_provider" not in unlocated
+
+
+def test_single_student_save_still_geocodes_a_typed_address(monkeypatch):
+    """Only the bulk commit stopped geocoding: the single create/edit paths'
+    _clean_student still resolves a typed address, with the free fallback
+    allowed, and records who resolved it for the U12 stability rule."""
+    from app.api import students_live
+    from app.services import geo_service
+
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        geo_service, "geocode",
+        lambda address, **kwargs: calls.append((address, kwargs)) or {
+            "lat": -1.25, "lng": 36.75, "provider": "nominatim", "label": address,
+        },
+    )
+    data = students_live._clean_student(
+        student_payload("geo", home_address="Nairobi", home_lat=None, home_lng=None)
+    )
+    assert calls == [("Nairobi", {"allow_fallback": True})]
+    assert (data["home_lat"], data["home_lng"]) == (-1.25, 36.75)
+    assert data["_geo_provider"] == "nominatim"
+
+
+# Review fixes to the import (go-live U1): stale tabs, kept pins, half pins,
+# the unpinned count, and the check's deadline -------------------------------
+
+OUT_OF_DATE_MESSAGE = "This page is out of date. Reload the page and choose the file again."
+
+
+def test_bulk_commit_without_the_check_marker_is_a_400_and_imports_nothing(
+    client, admin_headers, sandbox
+):
+    """A tab opened before go-live U1 still runs the old dialog: it sends
+    located rows WITHOUT their coordinates and relied on the commit to geocode
+    them. The commit no longer geocodes, so a body without the current
+    dialog's marker is refused before any row is written — otherwise the old
+    tab's rows would import unpinned without a word."""
+    marker = uuid.uuid4().hex[:6]
+    rows = [_cap_row(marker, 1), _cap_row(marker, 2, home_lat=None, home_lng=None)]
+    try:
+        for body in ({"students": rows}, {"located_by_check": False, "students": rows}):
+            response = client.post("/api/students/bulk", json=body, headers=admin_headers)
+            assert response.status_code == 400, response.text
+            assert response.json()["detail"] == OUT_OF_DATE_MESSAGE
+        assert _cap_names(client, admin_headers, marker) == []
+    finally:
+        _sweep_cap_rows(sandbox["id"], marker)
+
+
+def test_bulk_duplicate_update_without_coordinates_keeps_the_existing_pin(
+    client, admin_headers, sandbox
+):
+    """A duplicate-update row that reaches the commit with no pin (the check
+    could not locate the new address and nobody placed one) — or with half a
+    pin — updates the contacts and the address text but KEEPS the student's
+    existing pin and provenance: an unlocated row never wipes a placed child
+    off the map (the same rule as a single edit's failed re-geocode, U12)."""
+    marker = uuid.uuid4().hex[:6]
+    first_kid = _cap_row(marker, 1, home_address="1 Old Test Lane")
+    second_kid = _cap_row(marker, 2, home_address="2 Old Test Lane")
+    try:
+        seeded = client.post(
+            "/api/students/bulk", json={**CHECKED, "students": [first_kid, second_kid]},
+            headers=admin_headers,
+        )
+        assert seeded.status_code == 200 and seeded.json()["inserted"] == 2, seeded.text
+
+        revised = [
+            {**first_kid, "parent_phone": "+254711008881", "home_address": "9 New Test Lane",
+             "home_lat": None, "home_lng": None, "duplicate_action": "update"},
+            {**second_kid, "parent_phone": "+254711008882", "home_address": "8 New Test Lane",
+             "home_lat": -1.25, "home_lng": None, "duplicate_action": "update"},
+        ]
+        response = client.post(
+            "/api/students/bulk", json={**CHECKED, "students": revised},
+            headers=admin_headers,
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["updated"], body["inserted"], body["errors"]) == (2, 0, []), body
+        assert body["unpinned"] == 0, body  # both students still have their pin
+
+        by_name = {s["name"]: s for s in _student_rows(client, admin_headers)}
+        for original, row in zip((first_kid, second_kid), revised):
+            after = by_name[original["name"]]
+            assert after["parent_phone"] == row["parent_phone"]
+            assert after["home_address"] == row["home_address"]
+            assert float(after["home_lat"]) == pytest.approx(original["home_lat"])
+            assert float(after["home_lng"]) == pytest.approx(original["home_lng"])
+            assert after["provenance"] == "imported"
+    finally:
+        _sweep_cap_rows(sandbox["id"], marker)
+
+
+def test_bulk_half_pin_imports_without_a_pin_and_the_summary_counts_unpinned(
+    client, admin_headers, sandbox
+):
+    """A row carrying only one of home_lat/home_lng is a row without a pin:
+    it imports with both coordinates empty, never half a pin. The commit's
+    summary counts every row imported without a pin, for the dialog to say."""
+    marker = uuid.uuid4().hex[:6]
+    located = _cap_row(marker, 1)
+    rows = [
+        located,
+        _cap_row(marker, 2, home_lng=None),
+        _cap_row(marker, 3, home_lat=None),
+        _cap_row(marker, 4, home_lat=None, home_lng=None),
+    ]
+    try:
+        response = client.post(
+            "/api/students/bulk", json={**CHECKED, "students": rows}, headers=admin_headers,
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert (body["inserted"], body["errors"]) == (4, []), body
+        assert body["unpinned"] == 3, body
+        with psycopg.connect(DB_URL) as pg:
+            stored = {
+                name: (lat, lng)
+                for name, lat, lng in pg.execute(
+                    "select name, home_lat, home_lng from live_students "
+                    "where school_id = %s and name like %s",
+                    (sandbox["id"], f"IT Cap {marker} %"),
+                ).fetchall()
+            }
+        lat, lng = stored.pop(located["name"])
+        assert (float(lat), float(lng)) == pytest.approx(
+            (located["home_lat"], located["home_lng"])
+        )
+        assert set(stored.values()) == {(None, None)}, stored
+    finally:
+        _sweep_cap_rows(sandbox["id"], marker)
+
+
+def test_bulk_validate_past_the_deadline_skips_geocoding_and_says_so(monkeypatch):
+    """The check stops geocoding once its deadline has passed, so one slow
+    chunk can never run into the API's 30-second timeout: the remaining rows
+    that need a lookup come back not located, with a note saying why, and the
+    geocoder is not called again. A row that brought its own coordinates is
+    still located — it never needed a lookup."""
+    from app.api import students_live
+    from app.core.scope import SchoolScope
+    from app.services import geo_service
+
+    budget = students_live.BULK_VALIDATE_GEOCODE_SECONDS
+    assert 0 < budget < 30
+    now = [1000.0]
+    monkeypatch.setattr(students_live, "_validate_clock", lambda: now[0])
+    calls: list[str] = []
+
+    def slow_geocode(address, **kwargs):
+        calls.append(address)
+        now[0] += budget * 0.75  # the second lookup ends past the deadline
+        return {"lat": -1.25, "lng": 36.75, "provider": "google", "label": address}
+
+    monkeypatch.setattr(geo_service, "geocode", slow_geocode)
+    monkeypatch.setattr(students_live, "dao", _RecordingBulkDao())
+
+    marker = "deadline"
+    rows = [_cap_row(marker, i, home_lat=None, home_lng=None) for i in range(3)]
+    rows.insert(3, _cap_row(marker, 3))  # brings its own coordinates
+    rows.append(_cap_row(marker, 4, home_lat=None, home_lng=None))
+    scope = SchoolScope(user_id="u-1", school_id="school-1", role="director")
+    result = students_live.bulk_validate(
+        students_live.BulkPayload(students=rows), scope=scope
+    )
+
+    assert calls == [rows[0]["home_address"], rows[1]["home_address"]]
+    triage = result["rows"]
+    assert [t["status"] for t in triage] == [
+        "resolved", "resolved", "failed", "resolved", "failed",
+    ]
+    assert [t["location_note"] for t in triage] == [
+        None, None, students_live.NOT_CHECKED_NOTE, None, students_live.NOT_CHECKED_NOTE,
+    ]
+    assert "pin" in students_live.NOT_CHECKED_NOTE
+    for skipped in (triage[2], triage[4]):
+        assert (skipped["lat"], skipped["lng"], skipped["provider"]) == (None, None, None)
+    assert (triage[3]["lat"], triage[3]["lng"]) == (rows[3]["home_lat"], rows[3]["home_lng"])

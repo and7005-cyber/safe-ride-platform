@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, MapPin, Upload } from "lucide-react";
-import * as XLSX from "xlsx";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +15,15 @@ import { useToast } from "@/components/ui/use-toast";
 import { PlacePicker, type ResolvedPlace } from "@/features/admin/components/PlacePicker";
 import { api } from "@/lib/apiClient";
 import { useSchoolKey } from "@/lib/queries";
+import {
+  MAX_SPREADSHEET_MB,
+  MAX_SPREADSHEET_ROWS,
+  SPREADSHEET_ACCEPT,
+  cellNumber,
+  cellText,
+  cellTime,
+  readSpreadsheetRows,
+} from "@/lib/spreadsheet";
 import { bulkStudentRowError } from "@/lib/validation";
 
 // `parent_phone2` is Parent 2's phone (pre-existing header, reused column).
@@ -51,6 +59,8 @@ interface TriageRow {
   provider: string | null;
   label: string | null;
   status: "resolved" | "ambiguous" | "failed";
+  /** Why a failed row was not located, e.g. the check ran out of time. */
+  location_note?: string | null;
   route_name: string | null;
   route_note: string | null;
   duplicate_of: { id: string; name: string; home_address?: string | null } | null;
@@ -70,12 +80,20 @@ interface CommitResult {
   inserted: number;
   updated: number;
   skipped: number;
+  /** Students imported (inserted or updated) without a home pin. */
+  unpinned?: number;
   parentAssignments: number;
   notes: string[];
   errors: string[];
 }
 
 const EMPTY_PLACE: ResolvedPlace = { address: "", lat: null, lng: null, provenance: "imported" };
+
+/**
+ * Rows per check request — the server's cap (BULK_VALIDATE_MAX_ROWS): each
+ * row may be geocoded, and one request must fit the API's 30-second budget.
+ */
+export const VALIDATE_CHUNK_ROWS = 50;
 
 export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const qc = useQueryClient();
@@ -91,6 +109,7 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
   const [resolutions, setResolutions] = useState<Record<number, Resolution>>({});
   const [pickerFor, setPickerFor] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checked, setChecked] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<CommitResult | null>(null);
 
   const resetFlow = () => {
@@ -104,36 +123,36 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
 
   const normalizeKey = (k: string) => k.trim().toLowerCase().replace(/\s+/g, "_");
 
-  // Step 1: parse the file client-side, then ask the server to triage every
-  // row (geocode tiers + duplicates) WITHOUT inserting anything.
+  // Step 1: parse the file client-side (type, size and row caps refuse it
+  // before any request), then ask the server to triage every row (geocode
+  // tiers + duplicates) WITHOUT inserting anything.
   const handleFile = async (file: File) => {
     setBusy(true);
     resetFlow();
     try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const sheetRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+      const sheetRows = await readSpreadsheetRows(file);
       const students: BulkRowPayload[] = sheetRows.map((row) => {
         const norm: Record<string, unknown> = {};
         Object.entries(row).forEach(([k, v]) => {
           norm[normalizeKey(k)] = v === "" ? null : v;
         });
+        // Every field gets the type the server's BulkRow expects, whatever
+        // the cell held (a number grade, a number phone, a time cell).
         return {
-          name: (norm.name as string) ?? "",
-          grade: (norm.grade as string) ?? null,
-          parent_name: (norm.parent_name as string) ?? null,
-          parent_phone: norm.parent_phone != null ? String(norm.parent_phone) : null,
-          parent_email: (norm.parent_email as string) ?? null,
-          parent2_name: (norm.parent2_name as string) ?? null,
-          parent_phone2: norm.parent_phone2 != null ? String(norm.parent_phone2) : null,
-          parent2_email: (norm.parent2_email as string) ?? null,
-          home_address: (norm.home_address as string) ?? null,
-          home_lat: norm.home_lat != null ? Number(norm.home_lat) : null,
-          home_lng: norm.home_lng != null ? Number(norm.home_lng) : null,
-          pickup_time: norm.pickup_time != null ? String(norm.pickup_time) : null,
+          name: cellText(norm.name) ?? "",
+          grade: cellText(norm.grade),
+          parent_name: cellText(norm.parent_name),
+          parent_phone: cellText(norm.parent_phone),
+          parent_email: cellText(norm.parent_email),
+          parent2_name: cellText(norm.parent2_name),
+          parent_phone2: cellText(norm.parent_phone2),
+          parent2_email: cellText(norm.parent2_email),
+          home_address: cellText(norm.home_address),
+          home_lat: cellNumber(norm.home_lat),
+          home_lng: cellNumber(norm.home_lng),
+          pickup_time: cellTime(norm.pickup_time),
           // Tolerated but retired: parsed so old files upload, assigns nothing.
-          route_name: (norm.route_name as string) ?? null,
+          route_name: cellText(norm.route_name),
         };
       });
       // Client-side mirror of the backend's per-row invariant (parent 1 name,
@@ -148,16 +167,28 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
       setClientErrors(errors);
       setRows(valid);
       if (valid.length) {
-        const res = await api.post("/api/students/bulk/validate", {
-          students: valid,
-        });
-        setTriage(res.rows as TriageRow[]);
+        // One request per chunk, in order. The server numbers each chunk's
+        // rows from 0, so the chunk's start is added back: resolutions are
+        // keyed by that index and the commit pairs it with rows[index].
+        const merged: TriageRow[] = [];
+        for (let start = 0; start < valid.length; start += VALIDATE_CHUNK_ROWS) {
+          setChecked({ done: start, total: valid.length });
+          const chunk = valid.slice(start, start + VALIDATE_CHUNK_ROWS);
+          const res = await api.post("/api/students/bulk/validate", { students: chunk });
+          const chunkRows = res.rows as TriageRow[];
+          if (chunkRows.length !== chunk.length) {
+            throw new Error("The check returned an unexpected answer. Choose the file again.");
+          }
+          merged.push(...chunkRows.map((t) => ({ ...t, index: t.index + start })));
+        }
+        setTriage(merged);
       }
     } catch (err) {
       toast({ title: "Upload failed", description: (err as Error).message, variant: "destructive" });
       resetFlow();
     } finally {
       setBusy(false);
+      setChecked(null);
       if (fileRef.current) fileRef.current.value = "";
     }
   };
@@ -199,9 +230,12 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
   const needsAttention = (t: TriageRow) =>
     t.status !== "resolved" || t.duplicate_of !== null || t.route_note !== null;
 
-  // Step 2: commit — the rows plus the operator's resolutions (confirmed pins
-  // as plain coordinates, hand-placed pins with provenance 'picked', and the
-  // per-duplicate skip/update choice).
+  // Step 2: commit — the rows plus the operator's resolutions (the check's
+  // coordinates for every located row, hand-placed pins with provenance
+  // 'picked', and the per-duplicate skip/update choice). The commit never
+  // geocodes, so every pin it should store travels with the row, and
+  // `located_by_check` tells the server so: it refuses a commit without it,
+  // which only a tab opened before this release still sends.
   const commit = async () => {
     if (!triage) return;
     setBusy(true);
@@ -210,11 +244,16 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
         const t = triage[index];
         const res = resolutionOf(index);
         const out: BulkRowPayload & { provenance?: string; duplicate_action?: string } = { ...row };
-        if (t?.status === "ambiguous" && res.confirmed) {
-          // One-click confirm: the proposal's coordinates, provenance stays
-          // 'imported' (only a deliberate map pin earns 'picked').
+        if (t?.status === "resolved" || (t?.status === "ambiguous" && res.confirmed)) {
+          // Located by the check (or the file's own coordinates), or a
+          // confirmed proposal: provenance stays 'imported' (only a
+          // deliberate map pin earns 'picked').
           out.home_lat = t.lat;
           out.home_lng = t.lng;
+        } else {
+          // Not located: the row imports without a pin (never half of one).
+          out.home_lat = null;
+          out.home_lng = null;
         }
         const pin = placedPin(index);
         if (pin) {
@@ -228,6 +267,7 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
       });
       const res: CommitResult = await api.post("/api/students/bulk", {
         students,
+        located_by_check: true,
       });
       setResult(res);
       setTriage(null);
@@ -268,7 +308,8 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
         <DialogHeader><DialogTitle>Bulk Upload Students</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <DialogDescription>
-            Upload a CSV or Excel file. Each row needs a name, grade, and parent name, plus at
+            Upload a .csv or .xlsx file of up to {MAX_SPREADSHEET_ROWS} rows
+            ({MAX_SPREADSHEET_MB} MB). Each row needs a name, grade, and parent name, plus at
             least one parent phone and one parent email across the two parents
             (parent_phone/parent_phone2, parent_email/parent2_email). Routes are not part of
             the upload — they come from the fleet plan. Every imported student is enrolled at
@@ -279,12 +320,17 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
             <input
               ref={fileRef}
               type="file"
-              accept=".csv,.xlsx,.xls"
+              accept={SPREADSHEET_ACCEPT}
               className="hidden"
               onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
             />
             <Button onClick={() => fileRef.current?.click()} disabled={busy}>
-              <Upload className="h-4 w-4" /> {busy && !triage ? "Checking…" : "Choose file"}
+              <Upload className="h-4 w-4" />{" "}
+              {busy && !triage
+                ? checked && checked.total > VALIDATE_CHUNK_ROWS
+                  ? `Checking… ${checked.done}/${checked.total}`
+                  : "Checking…"
+                : "Choose file"}
             </Button>
           </div>
           {clientErrors.length > 0 && (
@@ -330,7 +376,7 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
                         <span className="text-muted-foreground">
                           {placedPin(t.index)
                             ? "Pin placed by hand."
-                            : `"${t.address}" couldn't be located.`}
+                            : (t.location_note ?? `"${t.address}" couldn't be located.`)}
                         </span>
                         <Button
                           size="sm"
@@ -412,6 +458,13 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
               <p><span className="font-medium text-success">{result.inserted}</span> students inserted.</p>
               {result.updated > 0 && <p><span className="font-medium">{result.updated}</span> existing students updated.</p>}
               {result.skipped > 0 && <p><span className="font-medium">{result.skipped}</span> duplicate rows skipped.</p>}
+              {(result.unpinned ?? 0) > 0 && (
+                <p>
+                  <span className="font-medium">{result.unpinned}</span>{" "}
+                  {result.unpinned === 1 ? "student" : "students"} imported without a pin — place
+                  them from their record or the pin map.
+                </p>
+              )}
               <p><span className="font-medium">{result.parentAssignments}</span> parent assignments created.</p>
               {result.notes.length > 0 && (
                 <ul className="ml-4 list-disc text-xs italic text-muted-foreground">

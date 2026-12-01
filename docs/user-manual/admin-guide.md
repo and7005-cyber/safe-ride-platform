@@ -197,11 +197,13 @@ Click **Add Student** and fill in:
 
 ### Bulk upload
 
-**Bulk Upload** accepts a CSV or Excel file — click **Download template** for the exact format. Columns: `name, grade, parent_name, parent_phone, parent_email, parent2_name, parent_phone2, parent2_email, home_address, home_lat, home_lng, pickup_time`. Bad rows are reported individually and never block the good ones.
+**Bulk Upload** accepts a `.csv` or `.xlsx` file — click **Download template** for the exact format. Columns: `name, grade, parent_name, parent_phone, parent_email, parent2_name, parent_phone2, parent2_email, home_address, home_lat, home_lng, pickup_time`. Bad rows are reported individually and never block the good ones.
+
+**File limits:** one file holds at most **500 rows** (one student per row) and is at most **2 MB**. A larger file is refused before anything is sent — split it and upload each part. Only the first sheet of an `.xlsx` file is read. An older Excel file (`.xls`) is refused with "Save the file as .xlsx or .csv first": open it in Excel or Google Sheets and save it in one of those formats.
 
 The upload happens in **two steps**, and it is **scoped to your active school**: every imported student is enrolled there, and the fleet-plan drafts and pin map only ever see the school's own students.
 
-**Step 1 — check.** Choosing the file doesn't import anything yet. Every row's address is looked up and sorted into three tiers:
+**Step 1 — check.** Choosing the file doesn't import anything yet. Every row's address is looked up and sorted into three tiers (a large file is checked 50 rows at a time; the button counts the rows checked so far):
 
 - **Located** — the row has coordinates (supplied in the file, or found with confidence). Nothing to do.
 - **Confirm pin** — only a low-confidence lookup found the address. The row shows the proposed location next to the student's name; click **Confirm pin** to accept it. One click per row.
@@ -209,7 +211,7 @@ The upload happens in **two steps**, and it is **scoped to your active school**:
 
 The check also flags **duplicates**: a row whose name matches a student already enrolled at that school. Choose per row — **Skip** leaves the existing record untouched, **Update** overwrites their parent contacts and address with the row's values (the new address is looked up again, same tiers). Re-uploading an identical file with every duplicate skipped imports nothing — zero new students.
 
-**Step 2 — import.** Once every proposed pin is confirmed and every duplicate decided, click **Import**. The summary reports rows inserted, updated, and skipped, plus parent assignments created.
+**Step 2 — import.** Once every proposed pin is confirmed and every duplicate decided, click **Import**. The import stores the pins the check found and nothing is looked up again, so a row still **Not located** imports without a pin. The summary reports rows inserted, updated, and skipped, plus parent assignments created.
 
 **The `route_name` column is retired.** Routes come from the fleet plan now, not the import. An old file that still carries the column uploads fine — the student imports, no route is assigned, and the row gets the note "route column ignored — routes come from the fleet plan".
 
@@ -263,7 +265,7 @@ The **Buses** card beside the map lists the same buses with the same freshness l
 
 The planner (right-hand panel) builds an optimized route from scratch:
 
-1. Add stops — type each **address** and a pickup **time**, or **Upload CSV** (`address, pickup_time, lat, lng`; up to 24 stops).
+1. Add stops — type each **address** and a pickup **time**, or **Upload CSV** (a `.csv` or `.xlsx` file with `address, pickup_time, lat, lng`; up to 24 stops; the same file limits as the bulk upload).
 2. Pick a **Direction** (Morning/Afternoon). The planner works against your active school's gate.
 3. Click **Get route options** — you get one or more strategies with total distance and duration (in traffic where available), and a drag-to-reorder stop list. Unlocatable addresses are flagged.
 4. Click **Save to Routes**, give the route a **name** and optionally a **bus** — it lands in your active school.

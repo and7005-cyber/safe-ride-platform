@@ -8,6 +8,7 @@
 #   infra/scripts/verify-db.sh migration-011
 #   infra/scripts/verify-db.sh baseline   <school-uuid>
 #   infra/scripts/verify-db.sh post-apply <school-uuid>
+#   infra/scripts/verify-db.sh golive     <school-uuid>
 #   infra/scripts/verify-db.sh gps
 #   infra/scripts/verify-db.sh hardening
 #   infra/scripts/verify-db.sh tenancy-preflight
@@ -55,7 +56,7 @@ if [ "${1:-}" = "--strict" ]; then
 fi
 CHECKS="${1:-}"
 PARAM="${2:-}"
-USAGE="usage: $0 [--strict] <migrations|migration-011|baseline|post-apply|gps|hardening|tenancy-preflight> [school-uuid]
+USAGE="usage: $0 [--strict] <migrations|migration-011|baseline|post-apply|golive|gps|hardening|tenancy-preflight> [school-uuid]
        $0 [--strict] restore-compare <iso-8601-timestamp-with-offset>"
 # --strict anywhere but first would be sent as the parameter and ignored.
 if [ -z "$CHECKS" ] || [ "$#" -gt 2 ] || [ "$CHECKS" = "--strict" ] || [ "$PARAM" = "--strict" ]; then

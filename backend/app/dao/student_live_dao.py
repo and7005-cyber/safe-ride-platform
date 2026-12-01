@@ -548,12 +548,18 @@ class StudentLiveDao:
         unless the row itself carries a fresh 'picked' pin (the operator
         re-placed it in this upload's repair step).
 
+        A row without both coordinates (the check could not locate it and
+        nobody placed a pin) keeps the existing pin and its provenance too —
+        an unlocated row never wipes a placed child off the map (go-live U1;
+        the single edit's U12 stability rule does the same).
+
         ``grade`` and ``pickup_time`` update only when the row provides them
         (a blank CSV cell must not blank a curated value).
 
-        Returns ``{id, parent_links, route_ids}`` — the caller regenerates the
-        returned routes once per route across the whole upload (burst guard),
-        since the overwritten home moves this student's stop."""
+        Returns ``{id, parent_links, route_ids, pinned}`` — the caller
+        regenerates the returned routes once per route across the whole upload
+        (burst guard), since the overwritten home moves this student's stop;
+        ``pinned`` says whether the student has a home pin after the update."""
         with get_connection(scope) as conn:
             before = conn.execute(
                 "select parent_email, parent2_email, provenance, home_lat, home_lng "
@@ -577,6 +583,13 @@ class StudentLiveDao:
                 "home_lng": data.get("home_lng"),
                 "provenance": data.get("provenance") or "imported",
             }
+            if (
+                (values["home_lat"] is None or values["home_lng"] is None)
+                and before["home_lat"] is not None and before["home_lng"] is not None
+            ):
+                values["home_lat"] = before["home_lat"]
+                values["home_lng"] = before["home_lng"]
+                values["provenance"] = before["provenance"]
             if before["provenance"] == "picked" and values["provenance"] != "picked":
                 values["home_lat"] = before["home_lat"]
                 values["home_lng"] = before["home_lng"]
@@ -617,7 +630,10 @@ class StudentLiveDao:
                     (student_id,),
                 ).fetchall()
             ]
-        return {"id": student_id, "parent_links": assignments, "route_ids": route_ids}
+        return {
+            "id": student_id, "parent_links": assignments, "route_ids": route_ids,
+            "pinned": values["home_lat"] is not None and values["home_lng"] is not None,
+        }
 
     def regenerate_routes(self, scope: SchoolScope, route_ids: list[str]) -> None:
         """Regenerate the given routes once each (see ``_regenerate_routes``) —

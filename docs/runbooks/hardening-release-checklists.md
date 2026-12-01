@@ -1397,3 +1397,56 @@ evidence is in the Release 1b record ("Migration 018").
   touches the column, and leave the column in place.
 - **After the first nightly run:** a driver stamped before it is still
   stamped after it (`last-retention-run` `ok`).
+
+## Release 2 (the go-live cut)
+
+Release 2 is the cut-down release that takes Msingi Bora to its first route
+day (plan `docs/plans/2026-12-01-001-feat-go-live-msingi-bora-plan.md`,
+U1–U5). It carries:
+- the safe spreadsheet import (SheetJS 0.20.3 vendored, with size and row
+  caps);
+- the package upgrades that have fixes;
+- the `clear-school` migrate action;
+- the `golive` check set.
+
+It adds no migration and changes no template. From `infra/`, on a day with
+no runs at either school:
+
+- **Before:**
+  - on the user's go, tag the live backend commit `6ea98e1` (migration 018)
+    as `release/1b.1`: it is the rollback target;
+  - save `./scripts/verify-db.sh --strict hardening` and `tenancy-preflight`
+    to the record;
+  - `export MAIL_ENABLED=true CONCURRENCY_ALARM_THRESHOLD=800` and
+    `unset API_TIMEOUT_MS`.
+- **Backend first**, from `release/2`. The expected change set is the same
+  six `Modify` rows as migration 018: three function codes (`ApiFunction`'s
+  row also carries `APP_VERSION`) and the three dynamic rows (`HttpApi`
+  `Body`, `RetentionSchedulerRole` `Policies`, `RetentionSchedule`
+  `Target`). The migrate result applies nothing and skips 001–018.
+- **Frontend right after it**, from the same tag:
+  - run `npm ci` first, because the lockfile changed;
+  - the frontend stack has no template change, so expect "No changes to
+    deploy", then the dist check, the S3 sync and the invalidation.
+- **Go:**
+  - health shows the release version;
+  - `hardening --strict` and `tenancy-preflight` read as before the deploy;
+  - `./scripts/verify-db.sh golive <school>` runs for both schools;
+  - `./scripts/clear-school.sh dry-run <Voluntari Academy id>` returns a
+    list, and nothing is applied. The dry run really deletes and then rolls
+    back, holding the school's rows for a few seconds, so run it only when
+    no run is open there;
+  - a 120-row import at Voluntari Academy validates in three chunks;
+  - one 50-row validate of real Kenyan addresses is timed against the
+    production geocoder;
+  - the test driver's PIN sign-in works;
+  - the demo admin cannot sign in.
+- **No-Go:** redeploy `release/1b.1` (backend), then `release/1b`
+  (frontend). Both predate the caps and the new action, and neither needs a
+  schema change. A redeploy never brings back rows a `clear-school` apply
+  deleted. Only restoring that apply's snapshot does (`infra/RESTORE.md`),
+  and a restore replaces the whole database, so a partial mistake is
+  repaired forward instead.
+- **After it:** testers and Kuumbai close the app completely and reopen it,
+  because a stale tab keeps the old import dialog. Every later deploy takes
+  the next `release/2.N` tag.

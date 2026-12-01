@@ -54,6 +54,19 @@ Lambda is server-enforced read-only):
   the ``hardening`` set's ``token-rows-by-purpose`` shows. A parent whose
   link was deleted asks for a new one (Resend) once 1b is back, or the office
   confirms the sign-up. Reports the count only.
+- ``{"action": "clear-school", "mode": "dry-run" | "apply", "school_id":
+  "<uuid>", "keep_user_ids": ["<uuid or 8-character short id>", ...],
+  "expect": {"counts": {...}, "digest": "<hex>"}, "snapshot": "<name>"}`` —
+  the guarded clear of one school's records and orphaned accounts (go-live
+  plan U3, ``school_clear_dao``), driven by ``infra/scripts/clear-school.sh``.
+  A dry run reports the rows per table, the masked account list with each
+  account's fate and a digest, and rolls back; an apply carries the dry run's
+  counts and digest (``expect``) and the pre-clear snapshot's name, and
+  commits only when both recompute the same, writing one ``ops_job_runs``
+  row. Every refusal (after 2026-12-19 23:59:59 UTC, an unknown school, an
+  open run, a live step-in, a keep id that is not active staff, a mismatch)
+  is an ``error`` answer, never a raise. Nothing is migrated on this path,
+  and the account list is never logged.
 """
 
 from __future__ import annotations
@@ -167,6 +180,8 @@ def handler(event=None, context=None) -> dict:
         return _retention(context)
     if action == "purge-verify-tokens":
         return _purge_verify_tokens()
+    if action == "clear-school":
+        return _clear_school(event or {})
     if action is not None:
         return {"status": "error", "reason": f"unknown action {action!r}"}
     with psycopg.connect(_database_url(), autocommit=True) as conn:
@@ -409,6 +424,22 @@ def _purge_verify_tokens() -> dict:
     with psycopg.connect(_database_url(), autocommit=True) as conn:
         deleted = conn.execute(PURGE_VERIFY_TOKENS_SQL).rowcount
     return {"status": "ok", "action": "purge-verify-tokens", "deleted": deleted}
+
+
+# --- Clearing one school's records (go-live plan U3) ------------------------------
+
+
+def _clear_school(event: dict) -> dict:
+    """Validate (including the disarm date) before any connection opens, then
+    run the clear in one transaction (see ``school_clear_dao``). The answer
+    carries masked account lines; only its status is logged, by the DAO."""
+    from app.dao import school_clear_dao  # lazy: not needed to migrate
+
+    request = school_clear_dao.parse_request(event)
+    if isinstance(request, dict):
+        return request
+    with psycopg.connect(_database_url(), autocommit=True, row_factory=dict_row) as conn:
+        return school_clear_dao.run(conn, request)
 
 
 # --- The nightly retention job (hardening U12) -----------------------------------

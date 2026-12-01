@@ -35,24 +35,21 @@ import uuid
 import psycopg
 from psycopg.rows import dict_row
 
-from app.core.config import get_settings
 from app.core.tenancy import GREENFIELD_SCHOOL_ID, SCHOOL_OWNED_TABLES
 from app.dao.verification_sql import unverified_sql
 
-# The system retention default the `gps` set reports against (GPS plan U11):
-# the same Settings field the API and the migrate Lambda's purge resolve, so
-# GPS_POSITION_RETENTION_DAYS is threaded to this function's env too and the
-# observation never disagrees with the purge. A validated int, spliced as a
-# literal into the fixed check SQL.
-_RETENTION_DEFAULT_DAYS = int(get_settings().gps_position_retention_days)
-
-# Parameter kinds (execution decision D14). One per entry: a NO_PARAM entry
-# runs its SQL verbatim (no placeholder parsing, so a literal % is safe); a
-# SCHOOL or TIMESTAMP entry binds the validated event value once per %s.
-NO_PARAM = "none"
-SCHOOL = "school"
-TIMESTAMP = "timestamp"
-PARAM_KINDS = (NO_PARAM, SCHOOL, TIMESTAMP)
+# Parameter kinds (execution decision D14), the GPS retention default and the
+# active-driver predicate are shared with the check sets kept in their own
+# modules; see app/verify_common.py.
+from app.verify_common import (
+    ACTIVE_DRIVER,
+    NO_PARAM,
+    PARAM_KINDS,
+    RETENTION_DEFAULT_DAYS,
+    SCHOOL,
+    TIMESTAMP,
+)
+from app.verify_golive import GOLIVE_CHECKS
 
 # One statement per (label, sql, param_kind) entry.
 _CHECK_SETS: dict[str, list[tuple[str, str, str]]] = {
@@ -422,13 +419,13 @@ _CHECK_SETS["gps"] = [
     (
         "trail-rows-past-retention",
         "select s.id as school_id, s.name, "
-        f"coalesce(s.position_retention_days, {_RETENTION_DEFAULT_DAYS}) as retention_days, "
+        f"coalesce(s.position_retention_days, {RETENTION_DEFAULT_DAYS}) as retention_days, "
         "count(p.id) as rows_past_retention from live_schools s "
         "left join run_positions p on p.school_id = s.id "
         # Seconds, as the purge's own cutoff (position_dao.RETENTION_CUTOFF_SQL):
         # an interval's day field is session-zone calendar arithmetic.
         "and p.received_at < now() - make_interval(secs => "
-        f"coalesce(s.position_retention_days, {_RETENTION_DEFAULT_DAYS}) * 86400) "
+        f"coalesce(s.position_retention_days, {RETENTION_DEFAULT_DAYS}) * 86400) "
         "group by 1, 2, 3 order by 4 desc, 2",
         NO_PARAM,
     ),
@@ -488,7 +485,6 @@ _CHECK_SETS["gps"] = [
 #   push-subscriptions-by-kind               fcm falls to 0 after Release 2
 #   instance-settings                        max_connections, server version
 #   open-runs-and-today                      deploy only with 0 open runs
-_ACTIVE_DRIVER = "m.role = 'driver' and m.state = 'active' and m.removed_at is null"
 _PARENT_ROLE = (
     "exists (select 1 from app_user_roles r where r.user_id = u.id and r.role = 'parent')"
 )
@@ -591,7 +587,7 @@ _CHECK_SETS["hardening"] = [
         " count(m.user_id) filter (where u.pin_hash like 'hmac_sha256$%') as legacy_hmac,"
         " count(m.user_id) filter (where u.pin_hash is null) as no_pin"
         " from live_schools s"
-        f" left join school_memberships m on m.school_id = s.id and {_ACTIVE_DRIVER}"
+        f" left join school_memberships m on m.school_id = s.id and {ACTIVE_DRIVER}"
         " left join app_users u on u.id = m.user_id"
         " group by s.id, s.name order by s.name, s.id",
         NO_PARAM,
@@ -601,7 +597,7 @@ _CHECK_SETS["hardening"] = [
         "select count(*) as users,"
         " coalesce(array_agg(user_id::text order by user_id), '{}') as user_ids"
         " from (select m.user_id from school_memberships m"
-        f"  where {_ACTIVE_DRIVER} group by m.user_id having count(*) > 1) d",
+        f"  where {ACTIVE_DRIVER} group by m.user_id having count(*) > 1) d",
         NO_PARAM,
     ),
     (
@@ -616,7 +612,7 @@ _CHECK_SETS["hardening"] = [
         "select m.school_id, m.user_id, u.last_pin_sign_in_at"
         " from school_memberships m"
         " join app_users u on u.id = m.user_id"
-        f" where {_ACTIVE_DRIVER}"
+        f" where {ACTIVE_DRIVER}"
         " order by m.school_id, u.last_pin_sign_in_at nulls first, m.user_id",
         NO_PARAM,
     ),
@@ -756,6 +752,9 @@ _CHECK_SETS["restore-compare"] = [
         TIMESTAMP,
     ),
 ]
+
+# --- Go-live scorecard (go-live plan U4): app/verify_golive.py ---------------
+_CHECK_SETS["golive"] = GOLIVE_CHECKS
 
 
 # The registry's shape (known kinds, unique labels, a placeholder exactly
