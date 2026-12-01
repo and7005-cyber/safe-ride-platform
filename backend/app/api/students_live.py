@@ -29,7 +29,7 @@ push_dao = PushDao()
 # against the baselines seeded here.
 
 
-def _clean_student(data: dict, *, geocode_fallback: bool = True) -> dict:
+def _clean_student(data: dict, *, geocode: bool = True) -> dict:
     """Enforce the two-parent contact contract (R9–R10) and best-effort geocode
     a typed address so a student lands on a real route stop without needing a
     manual map pin (#4, #13).
@@ -40,9 +40,11 @@ def _clean_student(data: dict, *, geocode_fallback: bool = True) -> dict:
     ``parent_phone2`` is Parent 2's phone (the pre-existing "second phone"
     column, reused rather than renamed).
 
-    Single saves allow the free OSM fallback (so addresses get coordinates even
-    with no maps key); bulk upload passes ``geocode_fallback=False`` to avoid
-    hammering the free service's rate limit row-by-row.
+    Single saves geocode with the free OSM fallback allowed (so addresses get
+    coordinates even with no maps key). The bulk commit passes
+    ``geocode=False``: its rows carry the coordinates the validate step found,
+    and looking 500 addresses up again one by one cannot fit the API's
+    30-second budget (go-live U1). A row with no coordinates imports unpinned.
     """
     if not str(data.get("parent_name") or "").strip():
         raise BadRequestError("Parent 1 name is required")
@@ -56,8 +58,10 @@ def _clean_student(data: dict, *, geocode_fallback: bool = True) -> dict:
         raise BadRequestError("At least one parent phone number is required")
     if not data["parent_email"] and not data["parent2_email"]:
         raise BadRequestError("At least one parent email is required")
-    if data.get("home_address") and (data.get("home_lat") is None or data.get("home_lng") is None):
-        hit = geo_service.geocode(data["home_address"], allow_fallback=geocode_fallback)
+    if geocode and data.get("home_address") and (
+        data.get("home_lat") is None or data.get("home_lng") is None
+    ):
+        hit = geo_service.geocode(data["home_address"], allow_fallback=True)
         if hit:
             data["home_lat"], data["home_lng"] = hit["lat"], hit["lng"]
             # U12 stability-rule input: WHO resolved it. A fallback provider is
@@ -73,8 +77,8 @@ CONFIDENT_GEO_PROVIDERS = ("google", "mapbox")
 
 
 def _drop_geo_marker(data: dict) -> dict:
-    """Paths without a prior pin (create, bulk insert) discard the U12
-    stability marker — there is nothing placed to preserve."""
+    """A path without a prior pin (create) discards the U12 stability
+    marker — there is nothing placed to preserve."""
     data.pop("_geo_provider", None)
     return data
 
@@ -165,6 +169,20 @@ class BulkPayload(BaseModel):
     # it is IGNORED — the Release 4 stray-school_id rule.
     school_id: str | None = None
     students: list[BulkRow]
+
+
+# Import caps (go-live U1, after hardening U15). The dialog refuses a file over
+# 500 rows before any request, validates it in chunks of 50 (each row may be
+# geocoded, inside the API's 30-second budget) and commits it once. These are
+# explicit checks rather than a pydantic max_length: that would answer 422
+# with a list-shaped detail the client cannot show.
+BULK_VALIDATE_MAX_ROWS = 50
+BULK_COMMIT_MAX_ROWS = 500
+
+
+def _check_bulk_size(payload: BulkPayload, cap: int, message: str) -> None:
+    if len(payload.students) > cap:
+        raise BadRequestError(message.format(cap=cap, count=len(payload.students)))
 
 
 def _bulk_name_key(name: str | None) -> str:
@@ -305,6 +323,12 @@ def bulk_validate(payload: BulkPayload, scope: SchoolScope = Depends(require_sta
     open the map picker, duplicates choose skip-or-update) and only then POSTs
     /bulk to commit. The school is the request scope (U6); the payload's
     school_id is ignored."""
+    _check_bulk_size(
+        payload, BULK_VALIDATE_MAX_ROWS,
+        "A check takes at most {cap} rows at a time (this request has {count}). "
+        "Reload the page and choose the file again.",
+    )
+
     def run() -> dict:
         # ONE batched duplicate lookup for the whole upload — the per-row
         # query was O(rows) round-trips per request.
@@ -329,6 +353,11 @@ def bulk_upload(
     scope: SchoolScope = Depends(require_staff),
     user: dict = Depends(get_current_user),
 ):
+    _check_bulk_size(
+        payload, BULK_COMMIT_MAX_ROWS,
+        "An upload takes at most {cap} rows (this one has {count}). "
+        "Split the file and upload each part.",
+    )
     # Touched student/route ids collected by run() — read after safe_call for
     # the U13 seed dispatch. Freshly inserted students have no routes yet (no
     # stop, nothing to seed), but a duplicate-update moves an existing child's
@@ -376,7 +405,9 @@ def bulk_upload(
             if row.route_name:
                 notes.append(f"{label}: {ROUTE_COLUMN_NOTE}")
             try:
-                data = _drop_geo_marker(_clean_student(row.model_dump(), geocode_fallback=True))
+                # No geocoding here: the row carries the validate step's
+                # coordinates, or none (it imports unpinned).
+                data = _clean_student(row.model_dump(), geocode=False)
                 data["school_id"] = school_id
                 name_key = _bulk_name_key(row.name)
                 duplicate = duplicates.get(name_key)

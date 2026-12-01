@@ -1419,3 +1419,226 @@ def test_bulk_duplicate_update_regenerates_each_route_exactly_once(monkeypatch):
                         lambda conn, rid: calls.append(str(rid)) or True)
     student_live_dao._regenerate_routes(None, ["r1", "r1", "r2", "r1"])
     assert sorted(calls) == ["r1", "r2"]
+
+
+# Import caps and a commit that never geocodes (go-live U1, hardening U15) ----
+#
+# The dialog validates in chunks of 50 and commits a whole file (at most 500
+# rows) once. The server holds both caps with an explicit 400 naming the cap
+# (not a pydantic list limit: its 422 list-shaped detail is unreadable in the
+# client). The commit carries the validate step's coordinates and makes no
+# geocoder call, so 500 rows fit inside the API's 30-second budget.
+
+BULK_VALIDATE_CAP = 50
+BULK_COMMIT_CAP = 500
+
+
+def _cap_row(marker: str, i: int, **overrides) -> dict:
+    """A valid bulk row WITH coordinates: triage and commit never geocode it."""
+    row = _bulk_row(
+        marker, i,
+        name=f"IT Cap {marker} {i}",
+        parent_email=f"it-cap-{marker}-{i}@saferide.test",
+        home_address=f"{i} Test Lane",
+        home_lat=-1.29 - (i % 50) * 0.001,
+        home_lng=36.81 + (i // 50) * 0.001,
+    )
+    row.update(overrides)
+    return row
+
+
+def _sweep_cap_rows(school_id: str, marker: str) -> None:
+    """Bulk-sized cleanup in one statement: hundreds of per-row API deletes
+    would dominate the suite's run time."""
+    with psycopg.connect(DB_URL, autocommit=True) as pg:
+        pg.execute(
+            "delete from live_students where school_id = %s and name like %s",
+            (school_id, f"IT Cap {marker} %"),
+        )
+
+
+def _cap_names(client, admin_headers, marker: str) -> list[str]:
+    return [s["name"] for s in _student_rows(client, admin_headers)
+            if s["name"].startswith(f"IT Cap {marker} ")]
+
+
+def test_bulk_validate_over_the_cap_is_a_400_naming_it(client, admin_headers):
+    marker = uuid.uuid4().hex[:6]
+    rows = [_cap_row(marker, i) for i in range(BULK_VALIDATE_CAP + 1)]
+    response = client.post(
+        "/api/students/bulk/validate", json={"students": rows}, headers=admin_headers
+    )
+    assert response.status_code == 400, response.text[:300]
+    detail = response.json()["detail"]
+    assert isinstance(detail, str), detail  # readable by the client's toast
+    assert str(BULK_VALIDATE_CAP) in detail, detail
+
+
+def test_bulk_validate_at_the_cap_is_accepted(client, admin_headers):
+    marker = uuid.uuid4().hex[:6]
+    rows = [_cap_row(marker, i) for i in range(BULK_VALIDATE_CAP)]
+    response = client.post(
+        "/api/students/bulk/validate", json={"students": rows}, headers=admin_headers
+    )
+    assert response.status_code == 200, response.text[:300]
+    triage = response.json()["rows"]
+    assert [t["index"] for t in triage] == list(range(BULK_VALIDATE_CAP))
+    assert {t["status"] for t in triage} == {"resolved"}
+
+
+def test_bulk_commit_over_the_cap_is_a_400_and_imports_nothing(client, admin_headers, sandbox):
+    marker = uuid.uuid4().hex[:6]
+    rows = [_cap_row(marker, i) for i in range(BULK_COMMIT_CAP + 1)]
+    try:
+        response = client.post(
+            "/api/students/bulk", json={"students": rows}, headers=admin_headers,
+            timeout=60,
+        )
+        assert response.status_code == 400, response.text[:300]
+        detail = response.json()["detail"]
+        assert isinstance(detail, str), detail
+        assert str(BULK_COMMIT_CAP) in detail, detail
+        assert _cap_names(client, admin_headers, marker) == []
+    finally:
+        _sweep_cap_rows(sandbox["id"], marker)
+
+
+def test_bulk_commit_at_the_cap_imports_every_row_with_its_coordinates(
+    client, admin_headers, sandbox
+):
+    """500 rows that arrive with coordinates import in one request, each
+    keeping the pin it carried (the local-stack stand-in for 'a 500-row
+    import completes with the geocoder out of the path')."""
+    marker = uuid.uuid4().hex[:6]
+    rows = [_cap_row(marker, i) for i in range(BULK_COMMIT_CAP)]
+    try:
+        response = client.post(
+            "/api/students/bulk", json={"students": rows}, headers=admin_headers,
+            timeout=60,
+        )
+        assert response.status_code == 200, response.text[:300]
+        body = response.json()
+        assert body["inserted"] == BULK_COMMIT_CAP, body
+        assert body["errors"] == [], body["errors"][:5]
+        with psycopg.connect(DB_URL) as pg:
+            stored = pg.execute(
+                "select name, home_lat, home_lng, provenance from live_students "
+                "where school_id = %s and name like %s",
+                (sandbox["id"], f"IT Cap {marker} %"),
+            ).fetchall()
+        assert len(stored) == BULK_COMMIT_CAP
+        sent = {r["name"]: (r["home_lat"], r["home_lng"]) for r in rows}
+        for name, lat, lng, provenance in stored:
+            assert (float(lat), float(lng)) == pytest.approx(sent[name])
+            assert provenance == "imported"
+    finally:
+        _sweep_cap_rows(sandbox["id"], marker)
+
+
+def test_bulk_commit_does_not_geocode_a_row_without_coordinates(client, admin_headers, sandbox):
+    """A row that reaches the commit with no coordinates (the triage could not
+    locate it and nobody placed a pin) imports WITHOUT a pin, even when its
+    address is one the fallback geocoder resolves: the commit never looks an
+    address up. Before go-live U1 the commit geocoded "Nairobi" again here."""
+    marker = uuid.uuid4().hex[:6]
+    located = _cap_row(marker, 1)
+    unpinned = _cap_row(marker, 2, home_address="Nairobi", home_lat=None, home_lng=None)
+    try:
+        response = client.post(
+            "/api/students/bulk", json={"students": [located, unpinned]},
+            headers=admin_headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["inserted"] == 2, response.text
+        by_name = {s["name"]: s for s in _student_rows(client, admin_headers)}
+        kept = by_name[located["name"]]
+        assert float(kept["home_lat"]) == pytest.approx(located["home_lat"])
+        assert float(kept["home_lng"]) == pytest.approx(located["home_lng"])
+        bare = by_name[unpinned["name"]]
+        assert bare["home_address"] == "Nairobi"
+        assert bare["home_lat"] is None and bare["home_lng"] is None
+    finally:
+        _sweep_cap_rows(sandbox["id"], marker)
+
+
+class _RecordingBulkDao:
+    """Stands in for StudentLiveDao on the commit path: records each row the
+    commit would write, touches no database."""
+
+    def __init__(self) -> None:
+        self.inserted: list[dict] = []
+
+    def find_bulk_duplicates(self, scope, names):
+        return {}
+
+    def insert_bulk_student(self, scope, data):
+        self.inserted.append(dict(data))
+        return {"id": f"s-{len(self.inserted)}", "parent_links": 0}
+
+    def regenerate_routes(self, scope, route_ids):
+        return None
+
+    def record_import(self, scope, user, counts):
+        return None
+
+
+def test_bulk_commit_makes_zero_geocoder_calls(monkeypatch):
+    """In process, with the geocoder replaced by a recorder: a commit of
+    located rows and an unlocated one calls it zero times. Located rows keep
+    the coordinates they carried; the unlocated row is written without a pin."""
+    from fastapi import BackgroundTasks
+
+    from app.api import students_live
+    from app.core.scope import SchoolScope
+    from app.services import geo_service
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        geo_service, "geocode",
+        lambda address, **kwargs: calls.append(address) or {
+            "lat": -1.0, "lng": 36.0, "provider": "nominatim", "label": address,
+        },
+    )
+    fake = _RecordingBulkDao()
+    monkeypatch.setattr(students_live, "dao", fake)
+
+    marker = "zerogeo"
+    payload = students_live.BulkPayload(students=[
+        _cap_row(marker, 1),
+        _cap_row(marker, 2, home_address="Nairobi", home_lat=None, home_lng=None),
+    ])
+    scope = SchoolScope(user_id="u-1", school_id="school-1", role="director")
+    result = students_live.bulk_upload(
+        payload, BackgroundTasks(), scope=scope, user={"id": "u-1"}
+    )
+
+    assert calls == []
+    assert result["inserted"] == 2 and result["errors"] == [], result
+    located, unlocated = fake.inserted
+    assert (located["home_lat"], located["home_lng"]) == (
+        payload.students[0].home_lat, payload.students[0].home_lng,
+    )
+    assert unlocated["home_lat"] is None and unlocated["home_lng"] is None
+    assert "_geo_provider" not in located and "_geo_provider" not in unlocated
+
+
+def test_single_student_save_still_geocodes_a_typed_address(monkeypatch):
+    """Only the bulk commit stopped geocoding: the single create/edit paths'
+    _clean_student still resolves a typed address, with the free fallback
+    allowed, and records who resolved it for the U12 stability rule."""
+    from app.api import students_live
+    from app.services import geo_service
+
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        geo_service, "geocode",
+        lambda address, **kwargs: calls.append((address, kwargs)) or {
+            "lat": -1.25, "lng": 36.75, "provider": "nominatim", "label": address,
+        },
+    )
+    data = students_live._clean_student(
+        student_payload("geo", home_address="Nairobi", home_lat=None, home_lng=None)
+    )
+    assert calls == [("Nairobi", {"allow_fallback": True})]
+    assert (data["home_lat"], data["home_lng"]) == (-1.25, 36.75)
+    assert data["_geo_provider"] == "nominatim"

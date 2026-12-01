@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { Upload } from "lucide-react";
-import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,6 +10,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
+import {
+  SPREADSHEET_ACCEPT,
+  cellText,
+  cellTime,
+  readSpreadsheetRows,
+} from "@/lib/spreadsheet";
 
 // Google waypoint optimisation handles at most 25 points; keeping the planner
 // at 24 stops leaves room for the school anchor the backend may add.
@@ -43,7 +48,7 @@ const isBlank = (v: unknown) => v == null || String(v).trim() === "";
  *
  * `sheetRows` are `sheet_to_json` records (header row already mapped to keys);
  * keys are matched case-insensitively. `address` is required, `pickup_time`
- * must be HH:MM when present, and `lat`/`lng` must be numeric and provided
+ * must be a time (HH:MM after `cellTime`) when present, and `lat`/`lng` must be numeric and provided
  * together. Valid rows append to the existing non-empty planner rows (a lone
  * empty starter row is replaced); rows past the {@link PLANNER_STOPS_CAP}
  * total are rejected with a count message.
@@ -64,13 +69,15 @@ export function importPlannerRows(
       norm[normalizeKey(k)] = v;
     });
 
-    const address = isBlank(norm.address) ? "" : String(norm.address).trim();
+    const address = cellText(norm.address) ?? "";
     if (!address) {
       errors.push(`Row ${rowNo}: address is required`);
       return;
     }
 
-    const pickupTime = isBlank(norm.pickup_time) ? "" : String(norm.pickup_time).trim();
+    // "6:45" text and Excel time cells read as "06:45"; anything else is
+    // checked as written.
+    const pickupTime = cellTime(norm.pickup_time) ?? "";
     if (pickupTime && !TIME_RE.test(pickupTime)) {
       errors.push(`Row ${rowNo}: pickup_time must be HH:MM (got "${pickupTime}")`);
       return;
@@ -138,10 +145,9 @@ export function PlannerCsvDialog({
     setParsing(true);
     setResult(null);
     try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-      const sheet = wb.Sheets[wb.SheetNames[0]];
-      const sheetRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
+      // The shared file guards (type, size, row count) run first; the
+      // 24-stop cap stays importPlannerRows' own.
+      const sheetRows = await readSpreadsheetRows(file);
       const { rows, added, errors } = importPlannerRows(sheetRows, existingRows);
       if (added > 0) onImport(rows);
       setResult({ added, errors });
@@ -175,7 +181,7 @@ export function PlannerCsvDialog({
         <DialogHeader><DialogTitle>Upload planner stops</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <DialogDescription>
-            Upload a CSV or Excel file with a header row: <code>address</code> (required),{" "}
+            Upload a .csv or .xlsx file with a header row: <code>address</code> (required),{" "}
             <code>pickup_time</code> (optional, HH:MM), <code>lat</code>/<code>lng</code>{" "}
             (optional, together). Valid rows are added to the planner — up to{" "}
             {PLANNER_STOPS_CAP} stops in total. Addresses without coordinates are geocoded
@@ -186,7 +192,7 @@ export function PlannerCsvDialog({
             <input
               ref={fileRef}
               type="file"
-              accept=".csv,.xlsx,.xls"
+              accept={SPREADSHEET_ACCEPT}
               className="hidden"
               onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
             />
