@@ -22,6 +22,11 @@ World keys (all optional):
                   its items in turn, the last one for good
   lambda_config   {function name: {environment variable: value}} for
                   get-function-configuration; absent = no such function
+  stack_resources {logical id: physical id} for describe-stack-resource;
+                  absent = no such resource
+  db_snapshots    {snapshot identifier: DBSnapshot entry} for
+                  `aws rds describe-db-snapshots --db-snapshot-identifier`;
+                  absent = DBSnapshotNotFound
   wait_fails      true: `aws cloudformation wait` fails
   sam_deploy      "changeset" (default) | "no-changes" | "unnamed"
   cfn_deploy      `aws cloudformation deploy --no-execute-changeset`:
@@ -111,7 +116,8 @@ def drop_copies(moment):
 AWS_STUB = "#!/usr/bin/env python3\n" + _COMMON + r'''
 log("aws")
 VALUE_FLAGS = {"--region", "--function-name", "--cli-read-timeout", "--cli-binary-format", "--payload",
-               "--query", "--output", "--name", "--stack-name", "--change-set-name", "--max-items"}
+               "--query", "--output", "--name", "--stack-name", "--change-set-name", "--max-items",
+               "--logical-resource-id", "--db-snapshot-identifier"}
 
 
 def region():
@@ -189,6 +195,28 @@ if args[:2] == ["cloudformation", "describe-stacks"]:
         print(stack.get("parameters", {}).get(parameter.group(1), ""))
     elif query == "Stacks[0].StackStatus":
         print(stack["status"])
+    sys.exit(0)
+
+if args[:2] == ["cloudformation", "describe-stack-resource"]:
+    logical = opt("--logical-resource-id")
+    physical = world.get("stack_resources", {}).get(logical)
+    if world.get("stack") is None or physical is None:
+        fail(254, "ValidationError", "DescribeStackResource",
+             "Resource %s does not exist for stack %s" % (logical, opt("--stack-name")))
+    if opt("--query") == "StackResourceDetail.PhysicalResourceId":
+        print(physical)
+    else:
+        json.dump({"StackResourceDetail": {"LogicalResourceId": logical,
+                                           "PhysicalResourceId": physical}}, sys.stdout)
+    sys.exit(0)
+
+if args[:2] == ["rds", "describe-db-snapshots"]:
+    region()
+    name = opt("--db-snapshot-identifier")
+    snapshot = world.get("db_snapshots", {}).get(name)
+    if snapshot is None:
+        fail(254, "DBSnapshotNotFound", "DescribeDBSnapshots", "DBSnapshot %s not found." % name)
+    json.dump({"DBSnapshots": [snapshot]}, sys.stdout)
     sys.exit(0)
 
 if args[:2] == ["cloudformation", "describe-change-set"]:
@@ -328,6 +356,7 @@ _TREE = [
     "infra/scripts/deploy-backend.sh",
     "infra/scripts/deploy-frontend.sh",
     "infra/scripts/verify-db.sh",
+    "infra/scripts/clear-school.sh",
     "infra/backend/template.yaml",
     "infra/frontend/template.yaml",
     "scripts/provider-bootstrap.sh",

@@ -1,9 +1,11 @@
 """Tenancy post-steps of the migrate handler (U2): bootstrap parsing and
 gating, role-sync skip; the local-only seed gate (hardening U3); the nightly
 retention action's control flow (hardening U12: step order, the budget stop,
-a held purge lock, a failing step, the embedded-metric line). Pure unit
+a held purge lock, a failing step, the embedded-metric line); the
+clear-school action's dispatch and request checks (go-live U3). Pure unit
 tests — the fake connection records SQL. The deletes themselves run against
-the local database in tests/integration/test_retention.py."""
+the local database in tests/integration/test_retention.py and
+tests/integration/test_school_clear.py."""
 
 import base64
 import contextlib
@@ -742,3 +744,136 @@ def test_the_unverified_parent_delete_keeps_every_referenced_or_grandfathered_ac
     ) in " ".join(statement.split())
     assert "for update of u skip locked" in statement
     assert params == (30, 50)
+
+
+# --- clearing one school (go-live U3): dispatch and the request checks ----------
+
+from datetime import UTC, datetime  # noqa: E402
+
+from app.dao import school_clear_dao  # noqa: E402
+
+CLEAR_SCHOOL = "5cae0000-0000-0000-0000-00000000c1ea"
+BEFORE_DISARM = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+DIGEST = "a" * 64
+
+
+def _clear_event(**overrides):
+    event = {"action": "clear-school", "mode": "dry-run", "school_id": CLEAR_SCHOOL}
+    event.update(overrides)
+    return {key: value for key, value in event.items() if value is not None}
+
+
+def _apply_event(**overrides):
+    return _clear_event(**{
+        "mode": "apply", "snapshot": "saferide-pre-clear-20261203",
+        "expect": {"counts": {"school": {"live_runs": 1}}, "digest": DIGEST}, **overrides,
+    })
+
+
+@pytest.fixture
+def clear_clock(monkeypatch):
+    """Before the disarm date, whatever day the suite runs."""
+    monkeypatch.setattr(school_clear_dao, "utcnow", lambda: BEFORE_DISARM)
+
+
+def test_clear_school_is_dispatched_to_the_dao_on_one_dict_row_connection(
+    monkeypatch, clear_clock,
+):
+    seen = {}
+
+    class Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def connect(url, **kwargs):
+        seen["connect"] = (url, kwargs)
+        return Conn()
+
+    def run(conn, request):
+        seen["request"] = request
+        return {"status": "ok", "action": "clear-school", "mode": request.mode}
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://fake")
+    monkeypatch.setattr(mh.psycopg, "connect", connect)
+    monkeypatch.setattr(school_clear_dao, "run", run)
+    monkeypatch.setattr(mh, "_apply_dir", lambda *a, **k: pytest.fail("no migration on an action"))
+    upper = CLEAR_SCHOOL.upper()
+    answer = mh.handler(_clear_event(school_id=upper, keep_user_ids=["ABCDEF12", upper]))
+    assert answer == {"status": "ok", "action": "clear-school", "mode": "dry-run"}
+    assert seen["connect"][1]["autocommit"] is True
+    assert seen["connect"][1]["row_factory"] is mh.dict_row
+    assert seen["request"] == school_clear_dao.ClearRequest(
+        mode="dry-run", school_id=CLEAR_SCHOOL, keep=("abcdef12", CLEAR_SCHOOL),
+    )
+
+
+def test_an_apply_request_carries_the_snapshot_and_the_expectation(clear_clock):
+    request = school_clear_dao.parse_request(_apply_event())
+    assert request == school_clear_dao.ClearRequest(
+        mode="apply", school_id=CLEAR_SCHOOL, keep=(), snapshot="saferide-pre-clear-20261203",
+        expect_counts={"school": {"live_runs": 1}}, expect_digest=DIGEST,
+    )
+
+
+@pytest.mark.parametrize("event,reason", [
+    (_clear_event(mode=None), "mode must be"),
+    (_clear_event(mode="apply-now"), "mode must be"),
+    (_clear_event(school_id="nope"), "school_id must be a uuid"),
+    (_clear_event(school_id=None), "school_id must be a uuid"),
+    (_clear_event(keep_user_ids="5cae0000"), "keep_user_ids must be a list"),
+    (_clear_event(keep_user_ids=["5cae00"]), "keep_user_ids must hold"),
+    (_clear_event(keep_user_ids=[7]), "keep_user_ids must hold"),
+    (_apply_event(snapshot=None), "snapshot"),
+    (_apply_event(snapshot=""), "snapshot"),
+    (_apply_event(snapshot="1-starts-with-a-digit"), "snapshot"),
+    (_apply_event(snapshot="has spaces"), "snapshot"),
+    (_apply_event(expect=None), "expect"),
+    (_apply_event(expect={"counts": {}}), "expect"),
+    (_apply_event(expect={"digest": DIGEST}), "expect"),
+    (_apply_event(expect={"counts": {}, "digest": "short"}), "expect"),
+])
+def test_invalid_clear_requests_are_refused_before_any_connection(
+    event, reason, monkeypatch, clear_clock,
+):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    answer = mh.handler(event)
+    assert answer["status"] == "error" and answer["action"] == "clear-school"
+    assert reason in answer["reason"]
+
+
+def test_the_clear_disarms_itself_after_the_nineteenth_of_december(monkeypatch):
+    """Inclusive of 23:59:59 UTC on the 19th, refused a second later — both
+    modes, before any connection (DATABASE_URL is unset)."""
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert school_clear_dao.DISARM_AFTER == datetime(2026, 12, 19, 23, 59, 59, tzinfo=UTC)
+    last = school_clear_dao.parse_request(_clear_event(), now=school_clear_dao.DISARM_AFTER)
+    assert isinstance(last, school_clear_dao.ClearRequest)
+    after = datetime(2026, 12, 20, 0, 0, 0, tzinfo=UTC)
+    monkeypatch.setattr(school_clear_dao, "utcnow", lambda: after)
+    for event in (_clear_event(), _apply_event()):
+        answer = mh.handler(event)
+        assert answer["status"] == "error"
+        assert "disarmed" in answer["reason"]
+
+
+def test_the_demo_flag_is_the_verify_handlers_demo_identity_predicate():
+    """tenancy-preflight's demo-identities check and the clear's demo flag
+    read the same source (seed addresses plus the move log's list)."""
+    from app import verify_handler
+
+    assert school_clear_dao.DEMO_IDENTITY_SQL == verify_handler._DEMO_IDENTITY
+
+
+def test_the_clear_counts_every_school_owned_table_and_the_audit():
+    from app.core.tenancy import AUDIT_TABLE, SCHOOL_OWNED_TABLES
+
+    counted = [table for table, _ in school_clear_dao.SCHOOL_TABLES]
+    assert len(counted) == len(set(counted))
+    assert set(SCHOOL_OWNED_TABLES) | {AUDIT_TABLE} <= set(counted)
+    # Memberships go last: the account rule reads what is left of them.
+    assert counted[-1] == "school_memberships"
+    # The accounts' own rows are retention's classified list, plus the account.
+    assert school_clear_dao.ACCOUNT_TABLES[1:] == retention_dao.ACCOUNT_OWN_ROWS
