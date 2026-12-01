@@ -25,8 +25,8 @@ SafeRide is a school bus management platform (Nairobi private schools) with thre
 ### Test credentials (local seed, mirror the live platform)
 
 - Admin: `admin@test.com` / `test1234.` (note the **trailing dot**)
-- Parent: `and7005@gmail.com` / `Test1234`
-- Driver: `and7005@yahoo.it` / `Test1234`, driver PIN `0322` (seed 003 reloads the driver; seed 002's own hash is an older PIN) at Greenfield Academy, driver code `GFA0-7K1Q` — the e2e fixture `DRIVER` in `frontend/tests/e2e/helpers.ts`
+- Parent: `parent@saferide.test` / `Test1234`
+- Driver: `driver@saferide.test` / `Test1234`, driver PIN `0322` (seed 003 reloads the driver; seed 002's own hash is an older PIN) at Greenfield Academy, driver code `GFA0-7K1Q` — the e2e fixture `DRIVER` in `frontend/tests/e2e/helpers.ts`
 - Seed files: `backend/db/seeds/002_live_demo_seed.sql` and `003_local_snapshot.sql` (applied by `scripts/reset-local-db.sh`) — **rotate before any public deployment**
 
 ## What has been done

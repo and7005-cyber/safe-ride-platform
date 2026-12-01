@@ -54,7 +54,7 @@ DB_URL = os.environ.get(
 )
 
 ADMIN = {"email": "admin@test.com", "password": "test1234."}
-PARENT = {"email": "and7005@gmail.com", "password": "Test1234"}
+PARENT = {"email": "parent@saferide.test", "password": "Test1234"}
 DRIVER_PIN = "0322"
 
 # Seeded fixtures (backend/db/seeds/003_local_snapshot.sql). On seed drift,

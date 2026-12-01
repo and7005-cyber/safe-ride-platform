@@ -29,7 +29,7 @@ pytestmark = pytest.mark.skipif(
     reason="needs the local stack; set RUN_INTEGRATION=1",
 )
 
-PARENT_EMAIL = "and7005@gmail.com"
+PARENT_EMAIL = "parent@saferide.test"
 
 SCHOOL_LAT, SCHOOL_LNG = -1.3000, 36.8000
 # Two loose geographic clusters east and west of the school, so a two-bus

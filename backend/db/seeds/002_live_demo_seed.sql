@@ -4,9 +4,9 @@
 -- runs for the demo driver so Start Run works in e2e).
 --
 -- Test credentials (LOCAL DEV ONLY — rotate before any repo visibility change):
---   admin@test.com     / test1234.   (role admin)
---   and7005@gmail.com  / Test1234    (role parent)
---   and7005@yahoo.it   / Test1234    (role driver)
+--   admin@test.com        / test1234.   (role admin)
+--   parent@saferide.test  / Test1234    (role parent)
+--   driver@saferide.test  / Test1234    (role driver)
 -- Password/PIN hashes below were generated with app.core.security helpers and
 -- the local PIN_PEPPER 'saferide-local-pin-pepper'. The driver PIN hashed here
 -- is not the one that signs in locally: seed 003 reloads the users, and after
@@ -27,8 +27,8 @@ end $$;
 
 insert into app_users (id, email, password_hash, full_name, phone, pin_hash) values
   ('a0000000-0000-0000-0000-000000000001', 'admin@test.com',    'pbkdf2_sha256$200000$seedsaltadmin000$KE0yqk+lLnLKBtBTxl0WeQ++LBE9jr5S+ROr8LBrmeg=', 'Greenfield Admin',  '+254700000001', null),
-  ('a0000000-0000-0000-0000-000000000002', 'and7005@gmail.com', 'pbkdf2_sha256$200000$seedsaltparent00$fq8xMN0hAmQISgkN5BnsPiz5JjH4rczW1YKlEZZwlfo=', 'Amina Parent',      '+254700000002', null),
-  ('a0000000-0000-0000-0000-000000000003', 'and7005@yahoo.it',  'pbkdf2_sha256$200000$seedsaltdriver00$GmCr4H2kX/E4aT6whJEI/LDTB2xgfHaMtKXTTQlJ86w=', 'Daniel Kamau',      '+254700000003', 'hmac_sha256$c357520dbffb5c590c0248a2916c8f9703486ada1e5c7d79e85fb312fdff4e55'),
+  ('a0000000-0000-0000-0000-000000000002', 'parent@saferide.test', 'pbkdf2_sha256$200000$seedsaltparent00$fq8xMN0hAmQISgkN5BnsPiz5JjH4rczW1YKlEZZwlfo=', 'Amina Parent',      '+254700000002', null),
+  ('a0000000-0000-0000-0000-000000000003', 'driver@saferide.test',  'pbkdf2_sha256$200000$seedsaltdriver00$GmCr4H2kX/E4aT6whJEI/LDTB2xgfHaMtKXTTQlJ86w=', 'Daniel Kamau',      '+254700000003', 'hmac_sha256$c357520dbffb5c590c0248a2916c8f9703486ada1e5c7d79e85fb312fdff4e55'),
   ('a0000000-0000-0000-0000-000000000004', 'francis@saferide.test', 'pbkdf2_sha256$200000$seedsaltdriver00$GmCr4H2kX/E4aT6whJEI/LDTB2xgfHaMtKXTTQlJ86w=', 'Francis Ochieng', '+254700000004', 'hmac_sha256$4c6a0f51f37ab8eceb0147bddc2ab2349f675c5746bc75a34dcbab558eb8112c'),
   ('a0000000-0000-0000-0000-000000000005', 'mary@saferide.test',    'pbkdf2_sha256$200000$seedsaltdriver00$GmCr4H2kX/E4aT6whJEI/LDTB2xgfHaMtKXTTQlJ86w=', 'Mary Wanjiru',    '+254700000005', 'hmac_sha256$4d09f578c0d3bfd445c3477650aa4c68ed6db13f27eae306e60eaf9c06c36efd')
 on conflict (id) do update set
@@ -81,11 +81,11 @@ on conflict (id) do update set
 -- Students (Faith + sibling share a stop; Kevin has no coords; Grace is bus-less)
 
 insert into live_students (id, name, grade, parent_name, parent_phone, parent_phone2, parent_email, home_address, home_lat, home_lng, pickup_time, status, bus_id, school_id, boarding_stop_name) values
-  ('50000000-0000-0000-0000-000000000001', 'Faith Achieng',   'Grade 4', 'Amina Parent', '+254700000002', null, 'and7005@gmail.com', 'Kilimani, Nairobi',    -1.290200, 36.782300, '06:40', 'at-school', 'b0000000-0000-0000-0000-000000000001', '5cae0000-0000-0000-0000-000000000001', 'Kilimani Stop'),
-  ('50000000-0000-0000-0000-000000000002', 'Brian Achieng',   'Grade 2', 'Amina Parent', '+254700000002', null, 'and7005@gmail.com', 'Kilimani, Nairobi',    -1.290200, 36.782300, '06:40', 'at-school', 'b0000000-0000-0000-0000-000000000001', '5cae0000-0000-0000-0000-000000000001', 'Kilimani Stop'),
+  ('50000000-0000-0000-0000-000000000001', 'Faith Achieng',   'Grade 4', 'Amina Parent', '+254700000002', null, 'parent@saferide.test', 'Kilimani, Nairobi',    -1.290200, 36.782300, '06:40', 'at-school', 'b0000000-0000-0000-0000-000000000001', '5cae0000-0000-0000-0000-000000000001', 'Kilimani Stop'),
+  ('50000000-0000-0000-0000-000000000002', 'Brian Achieng',   'Grade 2', 'Amina Parent', '+254700000002', null, 'parent@saferide.test', 'Kilimani, Nairobi',    -1.290200, 36.782300, '06:40', 'at-school', 'b0000000-0000-0000-0000-000000000001', '5cae0000-0000-0000-0000-000000000001', 'Kilimani Stop'),
   ('50000000-0000-0000-0000-000000000003', 'Happiness Kenesa','Grade 5', 'Joseph Kenesa','+254700000010', null, 'kenesa@example.com','Lavington, Nairobi',   -1.278900, 36.768500, '06:48', 'at-school', 'b0000000-0000-0000-0000-000000000001', '5cae0000-0000-0000-0000-000000000001', 'Lavington Stop'),
   ('50000000-0000-0000-0000-000000000004', 'Kevin Mwangi',    'Grade 3', 'Lucy Mwangi',  '+254700000011', null, 'lucy@example.com',  'Address pending',       null,      null,      '06:55', 'at-school', 'b0000000-0000-0000-0000-000000000001', '5cae0000-0000-0000-0000-000000000001', null),
-  ('50000000-0000-0000-0000-000000000005', 'Grace Njeri',     'Grade 1', 'Amina Parent', '+254700000002', null, 'and7005@gmail.com', 'Karen, Nairobi',        -1.319400, 36.706800, '07:00', 'at-school', null, '5cae0000-0000-0000-0000-000000000001', null)
+  ('50000000-0000-0000-0000-000000000005', 'Grace Njeri',     'Grade 1', 'Amina Parent', '+254700000002', null, 'parent@saferide.test', 'Karen, Nairobi',        -1.319400, 36.706800, '07:00', 'at-school', null, '5cae0000-0000-0000-0000-000000000001', null)
 on conflict (id) do update set
   name = excluded.name, grade = excluded.grade, parent_name = excluded.parent_name,
   parent_phone = excluded.parent_phone, parent_email = excluded.parent_email,

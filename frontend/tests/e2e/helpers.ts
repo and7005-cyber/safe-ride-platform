@@ -10,13 +10,13 @@ const COMPOSE_FILE = "docker-compose.local.yml";
 // Seeded local credentials and fixtures (backend/db/seeds/003_local_snapshot.sql).
 // On seed drift, update these constants instead of individual specs.
 export const ADMIN = { email: "admin@test.com", password: "test1234." };
-export const PARENT = { email: "and7005@gmail.com", password: "Test1234" };
+export const PARENT = { email: "parent@saferide.test", password: "Test1234" };
 export const SCHOOL_A_ID = "5cae0000-0000-0000-0000-000000000001";
 export const SCHOOL_B_ID = "5cae0000-0000-0000-0000-000000000002";
 // Hardening U10: a PIN signs in only with the school the phone is bound to.
 // Each seeded school has a fixed driver code (seed 003), shown XXXX-XXXX.
 export const DRIVER = {
-  email: "and7005@yahoo.it",
+  email: "driver@saferide.test",
   password: "Test1234",
   pin: "0322",
   schoolId: SCHOOL_A_ID,

@@ -20,7 +20,7 @@ import {
 // unchanged and raises B's mismatched-email alert.
 //
 // A FRESH parent account per run — the task's seed contract: the seeded
-// parent (and7005@gmail.com) already holds ACCEPTED links at A and B, and a
+// parent (parent@saferide.test) already holds ACCEPTED links at A and B, and a
 // student entered for an already-accepted school links silently (no card),
 // so seeded links are never touched here.
 //

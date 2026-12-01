@@ -79,7 +79,7 @@ FORBIDDEN_PARENT_KEYS = (
 )
 
 # Seeded identities (backend/db/seeds/003_local_snapshot.sql).
-AMINA = {"email": "and7005@gmail.com", "password": "Test1234"}
+AMINA = {"email": "parent@saferide.test", "password": "Test1234"}
 ADMIN_A = {"email": "admin@test.com", "password": "test1234."}
 DIRECTOR_B = {"email": "director.b@saferide.test", "password": "Test1234"}
 DRIVER_A_PIN = "0322"

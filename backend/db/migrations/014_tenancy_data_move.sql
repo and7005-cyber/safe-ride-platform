@@ -20,13 +20,20 @@
 -- recorded demo residue (runs and a fleet plan) is deleted by the act with
 -- pinned counts, and the identity pin requires only the seeded admin —
 -- the demo-disable list disables whichever of its addresses still exist.
+--
+-- Amended 2026-12-01 (text only): the demo parent and driver addresses below
+-- are the demo seed's current .test addresses. Production applied this file
+-- on 2026-09-20 with the seed's earlier addresses; the address it actually
+-- disabled is recorded in its tenancy_move_log 'move' row (demo_disabled).
+-- Applied migrations are tracked by file id, never by content, and every
+-- environment that could reach the act has already exited on M, L or E.
 
 do $$
 declare
   greenfield uuid;
   msingi_code constant text := 'MSB-001';
   demo_disable constant text[] := array[
-    'and7005@gmail.com', 'and7005@yahoo.it', 'francis@saferide.test', 'mary@saferide.test'
+    'parent@saferide.test', 'driver@saferide.test', 'francis@saferide.test', 'mary@saferide.test'
   ];
   target uuid;
   demo_present text[];

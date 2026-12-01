@@ -68,7 +68,7 @@ pytestmark = pytest.mark.skipif(
 BASE = os.environ.get("INTEGRATION_API_URL", "http://localhost:9001")
 
 ADMIN = {"email": "admin@test.com", "password": "test1234."}
-PARENT = {"email": "and7005@gmail.com", "password": "Test1234"}
+PARENT = {"email": "parent@saferide.test", "password": "Test1234"}
 
 MORNING, AFTERNOON = "morning", "afternoon"
 PLAN_TYPES = ("route-updated", "route-unassigned")
