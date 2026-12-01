@@ -411,7 +411,7 @@ def test_the_inventory_counts_the_schools_set_up(verify, world):
     assert (other["buses"], other["routes"], other["students"], other["drivers_active"]) == (
         1, 1, 0, 1,
     )
-    assert other["position_retention_days"] == verify._RETENTION_DEFAULT_DAYS
+    assert other["position_retention_days"] == verify.RETENTION_DEFAULT_DAYS
 
 
 def test_driver_readiness_lists_each_active_driver_never_signed_in_first(verify, world):
