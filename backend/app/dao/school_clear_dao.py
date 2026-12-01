@@ -7,9 +7,12 @@ school's history, so it is built to remove what the operator saw and
 confirmed, or nothing:
 
 - **One transaction**, repeatable read, under the migrations' lock and
-  statement timeouts. The school row is locked ``for update`` first: every
-  school-owned table's foreign key to it takes a key-share lock on insert, so
-  nothing new can land at the school while the clear runs.
+  statement timeouts. The school row is locked ``for update nowait`` first:
+  every school-owned table's foreign key to it takes a key-share lock on
+  insert, so nothing new can land at the school while the clear runs. It does
+  not wait for the lock: a clear queued behind a school write would run on a
+  snapshot taken before that write committed and miss its rows, so a busy
+  school is refused ("nothing was deleted, run it again") instead.
 - **A dry run** runs the very same deletes, then rolls back structurally — a
   sentinel raised inside the transaction block — never through a flag that
   decides whether to commit.
@@ -30,7 +33,8 @@ are gone: an account goes when it has no ``school_memberships`` row anywhere,
 in any state, no ``provider_accounts`` row and no ``live_parent_students``
 row. A parent role alone does not keep it. Kept: the school row (name, codes,
 settings), the kept staff and their live memberships here, and provider-global
-audit rows (no school).
+audit rows (no school). An audit row outside the school that names one of its
+support sessions stays with a null link, counted under ``elsewhere``.
 
 Refused, as an answer and never a raise (a raise would trip the migrate
 function's errors alarm): any call after ``DISARM_AFTER``, an unknown school,
@@ -162,6 +166,10 @@ ELSEWHERE_REFERENCES: tuple[tuple[str, str], ...] = tuple(
     for table, column in USER_REFERENCES
     if not (table in _RULE_TABLES and column in ("parent_id", "user_id"))
 )
+# Audit rows outside the school (another school's, or provider-global) that
+# name one of the school's support sessions: deleting the session blanks the
+# link (ON DELETE SET NULL). Counted before the deletes, while it still holds.
+SUPPORT_SESSION_LINKS = "live_admin_audit.support_session_id"
 
 KEEP = "keep"
 KEEP_OTHER_ACCESS = "keep-other-access"
@@ -298,7 +306,7 @@ def _clear(conn: psycopg.Connection, request: ClearRequest) -> dict[str, Any]:
     school_id = request.school_id
     school = conn.execute(
         "select id::text as id, name, now() as generated_at from live_schools"
-        " where id = %s for update",
+        " where id = %s for update nowait",
         (school_id,),
     ).fetchone()
     if school is None:
@@ -325,6 +333,9 @@ def _clear(conn: psycopg.Connection, request: ClearRequest) -> dict[str, Any]:
         "students": _ids(conn, "select id from live_students where school_id = %s", school_id),
         "runs": _ids(conn, "select id from live_runs where school_id = %s", school_id),
         "buses": _ids(conn, "select id from live_buses where school_id = %s", school_id),
+        "support_sessions": _ids(
+            conn, "select id from provider_support_sessions where school_id = %s", school_id,
+        ),
     }
     params["candidates"] = _ids(
         conn,
@@ -335,6 +346,12 @@ def _clear(conn: psycopg.Connection, request: ClearRequest) -> dict[str, Any]:
     lines = _account_lines(conn, params)
     before_school = _school_counts(conn, params)
     before_accounts = _account_counts_by_user(conn, params)
+    support_links = _scalar(
+        conn,
+        "select count(*) from live_admin_audit where school_id is distinct from %(school)s"
+        " and support_session_id = any(%(support_sessions)s::uuid[])",
+        params,
+    )
 
     for table, predicate in SCHOOL_TABLES:
         if table == "school_memberships":
@@ -344,7 +361,7 @@ def _clear(conn: psycopg.Connection, request: ClearRequest) -> dict[str, Any]:
     fates, other_access = _judge(conn, params, keep_ids)
     deleted = sorted(user for user, fate in fates.items() if fate == DELETE)
     params["deleted"] = deleted
-    elsewhere = {
+    elsewhere = {SUPPORT_SESSION_LINKS: support_links} | {
         f"{table}.{column}": _scalar(
             conn, f"select count(*) from {table} where {column} = any(%s::uuid[])",  # noqa: S608
             (deleted,),

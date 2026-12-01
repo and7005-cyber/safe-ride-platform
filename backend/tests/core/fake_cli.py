@@ -7,7 +7,8 @@ empty backend/app, backend/db/{migrations,seeds}), so STATE_DIR, backend/.env
 and every path a script derives from its own location are the test's own.
 Stubs named aws, sam, git and npm go first on PATH. Each reads the JSON "world"
 (FakeCli.world, saved before every run) and appends its argv, tagged with the
-tool name, to one call log, so a test can assert what ran and in which order.
+tool name, to one call log, so a test can assert what ran and in which order;
+the AWS_* environment of each call goes to a second log (FakeCli.call_envs).
 
 World keys (all optional):
   default_region  region of an aws call without --region (the CLI config);
@@ -19,7 +20,11 @@ World keys (all optional):
   change_sets     the list-change-sets answer
   lambda          {function name: answer | [answer, ...]}, an answer being
                   {"payload": {...}, "function_error": str|None}; a list answers
-                  its items in turn, the last one for good
+                  its items in turn, the last one for good. "raw": text writes
+                  that text instead of the payload's JSON; "cli_error":
+                  {"exit": n, "message": str, "partial": text|absent} makes the
+                  invoke itself fail with exit n, after writing "partial" to
+                  the outfile when given
   lambda_config   {function name: {environment variable: value}} for
                   get-function-configuration; absent = no such function
   stack_resources {logical id: physical id} for describe-stack-resource;
@@ -83,6 +88,9 @@ with open(world_path, encoding="utf-8") as handle:
 def log(tool):
     with open(os.path.join(root, "calls.jsonl"), "a", encoding="utf-8") as handle:
         handle.write(json.dumps([tool] + args) + "\n")
+    aws_env = {key: value for key, value in os.environ.items() if key.startswith("AWS_")}
+    with open(os.path.join(root, "envs.jsonl"), "a", encoding="utf-8") as handle:
+        handle.write(json.dumps([tool, aws_env]) + "\n")
 
 
 def save():
@@ -279,8 +287,18 @@ if args[:2] == ["lambda", "invoke"]:
             answer.pop(0)
             save()
         answer = turn
+    failure = answer.get("cli_error")
+    if failure:
+        if failure.get("partial") is not None:
+            with open(positional()[0], "w", encoding="utf-8") as handle:
+                handle.write(failure["partial"])
+        sys.stderr.write("\n%s\n" % failure["message"])
+        sys.exit(failure["exit"])
     with open(positional()[0], "w", encoding="utf-8") as handle:
-        json.dump(answer["payload"], handle)
+        if "raw" in answer:
+            handle.write(answer["raw"])
+        else:
+            json.dump(answer["payload"], handle)
     print(answer.get("function_error") or "None")
     sys.exit(0)
 
@@ -403,6 +421,14 @@ class FakeCli:
         if tool is None:
             return entries
         return [entry[1:] for entry in entries if entry[0] == tool]
+
+    def call_envs(self, tool: str) -> list[dict[str, str]]:
+        """The AWS_* environment of each of the tool's calls, in call order."""
+        log = self.root / "envs.jsonl"
+        if not log.exists():
+            return []
+        entries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        return [env for name, env in entries if name == tool]
 
     def puts(self) -> list[dict]:
         log = self.root / "puts.jsonl"

@@ -2,17 +2,23 @@
 (tests/core/fake_cli.py) — no AWS call is ever made.
 
 A dry run sends the school and keep list to the migrate function in
-af-south-1 with no CLI read timeout, saves the raw answer and prints it. An
-apply sends the SAVED dry run's keep list, counts and digest with the
-snapshot name, and is refused before anything is invoked (exit 6) unless the
-snapshot is manual, `available`, of the stack's `Database` instance and newer
-than the dry run; without a snapshot name it is a usage error (exit 2). A
-refusal answer exits 3, a migrate function on a scratch restore exits 5
-before invoking. Printed output never carries a full email or a 12-digit
-account id; saved evidence is never overwritten.
+af-south-1 with no CLI read timeout and one attempt, saves the raw answer and
+prints it. An apply sends the SAVED dry run's keep list, counts and digest
+with the snapshot name, and is refused before anything is invoked (exit 6)
+unless no newer successful dry run of the school sits in the state directory
+and the snapshot is manual, `available`, of the stack's `Database` instance,
+newer than the dry run and at most 60 minutes old; without a snapshot name it
+is a usage error (exit 2). Before invoking, an apply prints the saved dry
+run's school, keep list, fates and row totals; when its invoke fails or the
+answer is not a JSON object, it says the apply may have committed. A refusal
+answer exits 3, a migrate function on a scratch restore exits 5 before
+invoking, whatever ALLOW_VERIFY_TARGET_MISMATCH says. Printed output never
+carries a full email or a 12-digit account id; saved evidence is never
+overwritten.
 """
 
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -29,11 +35,24 @@ SCRIPT = "infra/scripts/clear-school.sh"
 SCHOOL = "5cae0000-0000-0000-0000-00000000c1ea"
 INSTANCE = "saferide-backend-database-1a2b3c4d"
 SNAPSHOT = "saferide-pre-clear-20261203"
-DRY_AT = "2026-12-03T10:00:00.123456+00:00"
+# The snapshot must be at most 60 minutes old when the script runs, so every
+# instant is relative to the clock: the dry run 30 minutes ago, the snapshot 10.
+NOW = datetime.now(UTC)
+
+
+def ago(minutes: float) -> str:
+    return (NOW - timedelta(minutes=minutes)).isoformat()
+
+
+DRY_AT = ago(30)
 COUNTS = {"school": {"live_runs": 21, "run_stops": 84}, "accounts": {"app_users": 12},
-          "elsewhere": {"live_admin_audit.actor_id": 0}}
+          "elsewhere": {"live_admin_audit.actor_id": 0, "live_admin_audit.support_session_id": 2}}
 DIGEST = "d" * 64
 LINE = {"short_id": "1a2b3c4d", "role": "parent", "email": "p***@e***.org", "fate": "delete"}
+MAY_HAVE_COMMITTED = (
+    "The apply may have committed. Run a dry run for this school: zeros mean it did."
+    " Do not re-run the apply until you know."
+)
 
 
 def dry_answer(**overrides):
@@ -51,7 +70,7 @@ def snapshot(**overrides):
     entry = {
         "DBSnapshotIdentifier": SNAPSHOT, "DBInstanceIdentifier": INSTANCE,
         "SnapshotType": "manual", "Status": "available",
-        "SnapshotCreateTime": "2026-12-03T10:20:00.000000+00:00",
+        "SnapshotCreateTime": ago(10),
     }
     entry.update(overrides)
     return entry
@@ -93,12 +112,30 @@ def _invokes(fake):
     return [call for call in fake.calls("aws") if call[:2] == ["lambda", "invoke"]]
 
 
+def _invoke_env(fake) -> dict:
+    """The AWS_* environment the one invoke ran with."""
+    [env] = [env for call, env in zip(fake.calls("aws"), fake.call_envs("aws"), strict=True)
+             if call[:2] == ["lambda", "invoke"]]
+    return env
+
+
 def _sent(fake) -> dict:
     [invoke] = _invokes(fake)
     assert invoke[invoke.index("--function-name") + 1] == MIGRATE_FN
     assert invoke[invoke.index("--region") + 1] == "af-south-1"
     assert invoke[invoke.index("--cli-read-timeout") + 1] == "0"
+    # One attempt: the CLI never re-sends the invoke.
+    env = _invoke_env(fake)
+    assert env["AWS_MAX_ATTEMPTS"] == "1" and env["AWS_RETRY_MODE"] == "standard"
     return json.loads(invoke[invoke.index("--payload") + 1])
+
+
+def _state(fake, name, answer):
+    """An answer saved in the script's state directory (infra/.state)."""
+    path = fake.repo / "infra" / ".state" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(answer if isinstance(answer, str) else json.dumps(answer), encoding="utf-8")
+    return path
 
 
 def _apply(fake, saved, tmp_path, *extra):
@@ -185,8 +222,25 @@ def test_a_migrate_function_on_a_scratch_restore_exits_five_without_invoking(fak
     fake.world["lambda_config"][MIGRATE_FN]["DATABASE_URL"] = database_url(SCRATCH_ENDPOINT)
     result = _run(fake, "dry-run", SCHOOL, "--out", str(tmp_path / "dry.json"))
     assert result.returncode == 5
-    assert "not invoking clear-school" in result.stderr
+    assert f"not invoking clear-school: the migrate function {MIGRATE_FN}" in result.stderr
+    assert "the verify function" not in result.stderr
     assert not _invokes(fake)
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "apply"])
+def test_the_restore_rehearsals_waiver_never_applies_to_a_clear(fake, saved, tmp_path, mode):
+    """An ALLOW_VERIFY_TARGET_MISMATCH=1 left exported from a restore
+    rehearsal must not point a clear at the scratch database."""
+    fake.world["lambda_config"][MIGRATE_FN]["DATABASE_URL"] = database_url(SCRATCH_ENDPOINT)
+    args = ["--from", str(saved), "--snapshot", SNAPSHOT] if mode == "apply" else []
+    result = _run(fake, mode, SCHOOL, *args, "--out", str(tmp_path / "out.json"),
+                  ALLOW_VERIFY_TARGET_MISMATCH="1")
+    assert result.returncode == 5, result.stderr
+    assert "not invoking clear-school" in result.stderr
+    assert "No waiver applies to a clear" in result.stderr
+    assert "WARNING" not in result.stderr and "reads it anyway" not in result.stderr
+    assert not _invokes(fake)
+    assert not (tmp_path / "out.json").exists()
 
 
 def test_a_stack_without_the_migrate_function_exits_one(fake, tmp_path):
@@ -220,6 +274,12 @@ def test_an_apply_sends_the_saved_dry_runs_expectation_and_the_snapshot(fake, sa
     order = [c[:2] for c in fake.calls("aws")]
     assert order.index(["rds", "describe-db-snapshots"]) < order.index(["lambda", "invoke"])
     assert "a second dry run" in result.stderr
+    # What is about to go, from the saved dry run, printed before the invoke.
+    assert f"apply: school Test School ({SCHOOL}), from the dry run generated {DRY_AT}" in result.stderr
+    assert "keep (short ids): 9f8e7d6c" in result.stderr
+    assert "accounts: keep 0, keep-other-access 0, delete 1" in result.stderr
+    assert "rows removed or blanked: school 105, accounts 12, elsewhere 2" in result.stderr
+    assert MAY_HAVE_COMMITTED not in result.stderr
 
 
 def test_an_apply_without_a_snapshot_name_exits_before_invoking(fake, saved, tmp_path):
@@ -242,9 +302,11 @@ def test_an_apply_without_the_saved_dry_run_or_with_keep_exits_before_invoking(
 @pytest.mark.parametrize("change,message", [
     ({"Status": "creating"}, "is not available yet"),
     ({"DBInstanceIdentifier": "saferide-restore-test"}, "belongs to instance"),
-    ({"SnapshotCreateTime": "2026-12-03T09:55:00.000000+00:00"}, "not after the dry run"),
+    ({"SnapshotCreateTime": ago(35)}, "not after the dry run"),
     ({"SnapshotCreateTime": DRY_AT}, "not after the dry run"),
     ({"SnapshotType": "automated"}, "is not a manual snapshot"),
+    ({"SnapshotCreateTime": NOW.replace(tzinfo=None).isoformat()},
+     "has no readable SnapshotCreateTime"),
 ])
 def test_an_unusable_snapshot_exits_six_before_invoking(fake, saved, tmp_path, change, message):
     fake.world["db_snapshots"][SNAPSHOT] = snapshot(**change)
@@ -280,7 +342,10 @@ def test_a_stack_without_its_database_resource_exits_six_before_invoking(fake, s
      "is not a successful dry run"),
     (json.dumps({"status": "ok", "checks": "golive"}), "is not a clear-school answer"),
     (json.dumps(dry_answer(digest=None)), "has no counts, digest or keep list"),
+    (json.dumps(dry_answer(accounts=None)), "has no account list"),
     (json.dumps(dry_answer(generated_at="yesterday")), "has no readable generated_at"),
+    (json.dumps(dry_answer(generated_at=NOW.replace(tzinfo=None).isoformat())),
+     "has no readable generated_at"),
 ])
 def test_an_unusable_saved_dry_run_exits_six_before_invoking(
     fake, saved, tmp_path, content, message,
@@ -297,3 +362,107 @@ def test_the_school_argument_matches_the_saved_dry_run_in_any_case(fake, saved, 
     result = _run(fake, "apply", SCHOOL.upper(), "--from", str(saved), "--snapshot", SNAPSHOT,
                   "--out", str(tmp_path / "apply.json"))
     assert result.returncode == 0, result.stderr
+
+
+def test_a_snapshot_older_than_sixty_minutes_exits_six_before_invoking(fake, saved, tmp_path):
+    saved.write_text(json.dumps(dry_answer(generated_at=ago(120))), encoding="utf-8")
+    fake.world["db_snapshots"][SNAPSHOT] = snapshot(SnapshotCreateTime=ago(61))
+    result = _apply(fake, saved, tmp_path)
+    assert result.returncode == 6
+    assert "more than 60" in result.stderr
+    assert "take a fresh snapshot right before the apply" in result.stderr
+    assert not _invokes(fake)
+    assert not (tmp_path / "apply.json").exists()
+
+
+# --- a superseded dry run ----------------------------------------------------------
+
+
+def test_a_newer_dry_run_of_the_school_supersedes_the_saved_one(fake, saved, tmp_path):
+    newer = _state(fake, "clear-school-dry-run-5cae0000-later.json",
+                   dry_answer(generated_at=ago(5), digest="e" * 64))
+    result = _apply(fake, saved, tmp_path)
+    assert result.returncode == 6
+    assert "is superseded by a newer dry run of this school" in result.stderr
+    assert str(newer) in result.stderr
+    assert "nothing was invoked" in result.stderr
+    assert not _invokes(fake)
+    assert not (tmp_path / "apply.json").exists()
+
+
+def test_only_a_newer_successful_dry_run_of_the_same_school_supersedes(fake, saved, tmp_path):
+    other_school = {"id": "5cae0000-0000-0000-0000-000000000002", "name": "Other"}
+    _state(fake, "older.json", dry_answer(generated_at=ago(45)))
+    _state(fake, "other-school.json", dry_answer(generated_at=ago(5), school=other_school))
+    _state(fake, "refused.json", dry_answer(generated_at=ago(5), status="error"))
+    _state(fake, "applied.json", dry_answer(generated_at=ago(5), mode="apply"))
+    _state(fake, "migrate-out.json", "not json")
+    _state(fake, "saved-copy.json", saved.read_text(encoding="utf-8"))
+    _answer(fake, dry_answer(mode="apply", committed=True))
+    result = _apply(fake, saved, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert len(_invokes(fake)) == 1
+
+
+def test_the_saved_dry_run_may_sit_in_the_state_directory(fake, tmp_path):
+    inside = _state(fake, "clear-school-dry-run-5cae0000-confirmed.json", dry_answer())
+    _answer(fake, dry_answer(mode="apply", committed=True))
+    result = _apply(fake, inside, tmp_path)
+    assert result.returncode == 0, result.stderr
+
+
+# --- an apply whose outcome is unknown -------------------------------------------
+
+
+def test_a_failed_apply_invoke_says_the_apply_may_have_committed(fake, saved, tmp_path):
+    _answer(fake, None)
+    fake.world["lambda"][MIGRATE_FN]["cli_error"] = {
+        "exit": 255, "message": "Connection was closed before we received a valid response",
+    }
+    result = _apply(fake, saved, tmp_path)
+    assert result.returncode == 255
+    assert MAY_HAVE_COMMITTED in result.stderr
+    assert "no answer was read" in result.stderr
+    assert not (tmp_path / "apply.json").exists()
+    assert len(_invokes(fake)) == 1  # sent once, never retried by the script
+    env = _invoke_env(fake)
+    assert env["AWS_MAX_ATTEMPTS"] == "1" and env["AWS_RETRY_MODE"] == "standard"
+
+
+def test_a_failed_apply_invoke_keeps_what_it_wrote(fake, saved, tmp_path):
+    _answer(fake, None)
+    fake.world["lambda"][MIGRATE_FN]["cli_error"] = {
+        "exit": 255, "message": "Read timeout on endpoint URL", "partial": '{"status": "ok"',
+    }
+    result = _apply(fake, saved, tmp_path)
+    assert result.returncode == 255
+    assert MAY_HAVE_COMMITTED in result.stderr
+    assert f"saved in {tmp_path / 'apply.json'}" in result.stderr
+    assert (tmp_path / "apply.json").read_text(encoding="utf-8") == '{"status": "ok"'
+
+
+@pytest.mark.parametrize("raw", ["Internal Server Error", '"done"'])
+def test_an_apply_answer_that_is_not_a_json_object_may_have_committed(fake, saved, tmp_path, raw):
+    fake.world["lambda"] = {MIGRATE_FN: {"raw": raw, "function_error": None}}
+    result = _apply(fake, saved, tmp_path)
+    assert result.returncode == 3
+    assert "not a JSON object" in result.stderr
+    assert MAY_HAVE_COMMITTED in result.stderr
+    assert (tmp_path / "apply.json").read_text(encoding="utf-8") == raw
+
+
+def test_an_apply_function_error_may_have_committed(fake, saved, tmp_path):
+    _answer(fake, {"errorMessage": "Task timed out after 300.00 seconds"}, function_error="Unhandled")
+    result = _apply(fake, saved, tmp_path)
+    assert result.returncode == 1
+    assert MAY_HAVE_COMMITTED in result.stderr
+
+
+def test_a_failed_dry_run_invoke_does_not_warn_of_a_commit(fake, tmp_path):
+    _answer(fake, None)
+    fake.world["lambda"][MIGRATE_FN]["cli_error"] = {"exit": 255, "message": "Connection reset"}
+    result = _run(fake, "dry-run", SCHOOL, "--out", str(tmp_path / "dry.json"))
+    assert result.returncode == 255
+    assert MAY_HAVE_COMMITTED not in result.stderr
+    assert not (tmp_path / "dry.json").exists()
+    assert _invoke_env(fake)["AWS_MAX_ATTEMPTS"] == "1"

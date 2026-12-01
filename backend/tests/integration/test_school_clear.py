@@ -22,11 +22,14 @@ a driver shared with school B keep their identity and their B rows); a parent
 linked only at A goes despite its parent role, an unrelated parent and a
 provider stay; a disabled director like the demo admin goes, and its audit row
 at B stays with a null actor; school B's rows are identical before and after
-but for that actor; provider-global audit stays; the apply writes one
-``ops_job_runs`` row with the snapshot name, a dry run none. Refusals: a
-student added between dry run and apply, an open run, an active step-in, a
-keep id that is not active staff, a keep list that differs from the dry run,
-an unknown school (no migrations run), an apply without a snapshot or an
+but for that actor; provider-global audit stays, and one naming A's support
+session keeps its row with a null link (counted under ``elsewhere``); the
+apply writes one ``ops_job_runs`` row with the snapshot name, a dry run none.
+Refusals: a student added between dry run and apply, two account fates
+swapped with every count equal (the digest alone), a school row held by
+another transaction (no wait), an open run, an active step-in, a keep id
+that is not active staff, a keep list that differs from the dry run, an
+unknown school (no migrations run), an apply without a snapshot or an
 expectation, a call after the disarm date. No full email reaches the answer
 or the logs. Every table that references ``live_schools`` is in the counted
 list.
@@ -36,6 +39,7 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
@@ -192,7 +196,7 @@ def _school_rows(conn, world: World, school_id: str, *, assigned: bool) -> dict:
 def build_world() -> World:
     marker = uuid.uuid4().hex[:8]
     world = World(marker=marker, accounts={}, emails={}, rows={}, school_a=None, school_b=None,
-                  global_audit=None)
+                  global_audit=None, support_audit=None)
     try:
         _populate(world)
     except Exception:
@@ -342,6 +346,10 @@ def _populate(world: World) -> None:
             " 'provider') returning id",
             (provider, world["emails"]["provider"]),
         )
+        # A provider-global row naming the step-in at A: it stays, its link
+        # goes null with the session, and the clear counts it as elsewhere.
+        world["support_audit"] = _audit(conn, None, provider, world["emails"]["provider"],
+                                        kind="provider", support_session=support)
 
         # The deleted accounts' own private rows.
         for user in ("parent_a_only", "coordinator_a"):
@@ -382,7 +390,10 @@ def drop_world(world: World) -> None:
                 f"delete from {table} where school_id = any(%s::uuid[])",  # noqa: S608
                 (schools,),
             )
-        conn.execute("delete from live_admin_audit where id = %s", (world["global_audit"],))
+        conn.execute(
+            "delete from live_admin_audit where id = any(%s::uuid[])",
+            ([row for row in (world["global_audit"], world["support_audit"]) if row],),
+        )
         conn.execute(
             "delete from ops_job_runs where job = 'clear-school'"
             " and counts ->> 'school_id' = any(%s)", (schools,),
@@ -434,6 +445,13 @@ def school_row(school_id: str) -> dict | None:
             "select to_jsonb(s) as r from live_schools s where id = %s", (school_id,)
         ).fetchone()
     return row["r"] if row else None
+
+
+def audit_row(audit_id: str) -> dict:
+    with db() as conn:
+        return conn.execute(
+            "select to_jsonb(e) as r from live_admin_audit e where id = %s", (audit_id,)
+        ).fetchone()["r"]
 
 
 def account_exists(user_id: str) -> bool:
@@ -525,7 +543,9 @@ def test_a_dry_run_reports_counts_and_accounts_and_changes_nothing(world, caplog
     assert accounts["live_push_subscriptions"] == 1
     assert accounts["live_notifications"] == 1  # the account-level notice; A's are above
     assert dry["counts"]["elsewhere"]["live_admin_audit.actor_id"] == 1
-    assert sum(dry["counts"]["elsewhere"].values()) == 1
+    # The provider-global audit row naming A's support session.
+    assert dry["counts"]["elsewhere"]["live_admin_audit.support_session_id"] == 1
+    assert sum(dry["counts"]["elsewhere"].values()) == 2
 
     assert fates(dry, world) == {
         "director_a": "keep",
@@ -646,6 +666,79 @@ def test_a_keep_list_other_than_the_dry_runs_refuses_the_apply(world):
     assert dump_at(a) == before
 
 
+def test_a_fate_that_flips_with_equal_counts_refuses_the_apply_on_the_digest(world):
+    """Two parents linked at A: X only there, Y also at B. Moving Y's B link
+    to X between dry run and apply swaps their fates (X kept, Y deleted)
+    while every count stays the same: only the digest tells them apart."""
+    a, b = world["school_a"], world["school_b"]
+    student_a, student_b = world["rows"]["a"]["student"], world["rows"]["b"]["student"]
+    with db() as conn:
+        x = _account(conn, world, "swap_x", role="parent")
+        y = _account(conn, world, "swap_y", role="parent")
+        for parent, student, school in ((x, student_a, a), (y, student_a, a), (y, student_b, b)):
+            conn.execute(
+                "insert into live_parent_students (parent_id, student_id, status, school_id)"
+                " values (%s, %s, 'accepted', %s)", (parent, student, school),
+            )
+    try:
+        dry = clear(a, keep_user_ids=[world["accounts"]["director_a"]])
+        assert dry["status"] == "ok", dry
+        assert {k: v for k, v in fates(dry, world).items() if k.startswith("swap_")} == {
+            "swap_x": "delete", "swap_y": "keep-other-access",
+        }
+        with db() as conn:
+            conn.execute(
+                "update live_parent_students set parent_id = %s"
+                " where parent_id = %s and school_id = %s", (x, y, b),
+            )
+        before = dump_at(a), dump_at(b)
+        refused = apply_from(dry)
+        assert refused["status"] == "error", refused
+        assert "differ" in refused["reason"]
+        assert refused["differences"] == {}
+        assert refused["digest_matches"] is False
+        assert (dump_at(a), dump_at(b)) == before
+        assert account_exists(x) and account_exists(y)
+        assert job_rows(a) == []
+    finally:
+        with db() as conn:
+            conn.execute(
+                "delete from live_parent_students where parent_id = any(%s::uuid[])", ([x, y],),
+            )
+            conn.execute("delete from app_users where id = any(%s::uuid[])", ([x, y],))
+        for label in ("swap_x", "swap_y"):
+            world["accounts"].pop(label)
+            world["emails"].pop(label)
+
+
+def test_a_school_row_held_by_another_transaction_refuses_without_waiting(world):
+    """The clear takes the school row with ``for update nowait``: a school
+    write still open (here a held row lock) refuses both modes at once, as
+    an answer, and nothing is deleted."""
+    a = world["school_a"]
+    dry = clear(a, keep_user_ids=[world["accounts"]["director_a"]])
+    assert dry["status"] == "ok", dry
+    before = dump_at(a), dump_at(world["school_b"]), school_row(a)
+    holder = psycopg.connect(DSN, row_factory=dict_row)
+    try:
+        holder.execute("select id from live_schools where id = %s for update", (a,))
+        for call in (lambda: clear(a), lambda: apply_from(dry)):
+            started = time.monotonic()
+            answer = call()
+            waited = time.monotonic() - started
+            assert answer["status"] == "error", answer
+            assert "LockNotAvailable" in answer["reason"]
+            assert "nothing was deleted, run it again" in answer["reason"]
+            # Well under the 5 s lock timeout: the clear never queued for the row.
+            assert waited < 3, waited
+    finally:
+        holder.rollback()
+        holder.close()
+    assert (dump_at(a), dump_at(world["school_b"]), school_row(a)) == before
+    assert all(account_exists(user) for user in world["accounts"].values())
+    assert job_rows(a) == []
+
+
 def test_an_open_run_refuses_both_modes(world):
     a, run = world["school_a"], world["rows"]["a"]["run"]
     dry = clear(a, keep_user_ids=[world["accounts"]["director_a"]])
@@ -756,17 +849,13 @@ def applied():
     built = build_world()
     a, b = built["school_a"], built["school_b"]
     try:
-        with db() as conn:
-            global_audit_before = conn.execute(
-                "select to_jsonb(e) as r from live_admin_audit e where id = %s",
-                (built["global_audit"],),
-            ).fetchone()["r"]
         state = {
             "world": built,
             "dump_b": dump_at(b),
             "counts_b": counts_at(b),
             "school_a": school_row(a),
-            "global_audit": global_audit_before,
+            "global_audit": audit_row(built["global_audit"]),
+            "support_audit": audit_row(built["support_audit"]),
         }
         state["dry"] = clear(a, keep_user_ids=[built["accounts"]["director_a"]])
         assert state["dry"]["status"] == "ok", state["dry"]
@@ -872,10 +961,15 @@ def test_an_unrelated_parent_and_the_provider_are_untouched(applied):
             "select count(*) as n from live_parent_students where parent_id = %s",
             (acc["parent_unrelated"],),
         ).fetchone()["n"] == 1
-        assert conn.execute(
-            "select to_jsonb(e) as r from live_admin_audit e where id = %s",
-            (world["global_audit"],),
-        ).fetchone()["r"] == applied["global_audit"]
+    assert audit_row(world["global_audit"]) == applied["global_audit"]
+
+
+def test_an_audit_row_elsewhere_keeps_its_row_and_loses_the_support_session_link(applied):
+    world = applied["world"]
+    before = applied["support_audit"]
+    assert before["support_session_id"] == world["support_session"]
+    assert applied["dry"]["counts"]["elsewhere"]["live_admin_audit.support_session_id"] == 1
+    assert audit_row(world["support_audit"]) == {**before, "support_session_id": None}
 
 
 def test_the_disabled_director_goes_and_its_audit_at_b_keeps_a_null_actor(applied):
