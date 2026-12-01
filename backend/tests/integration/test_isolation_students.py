@@ -262,7 +262,8 @@ def test_bulk_upload_takes_the_school_from_scope(client):
         # The stray payload school_id (B) is ignored: the scope stamps A.
         uploaded = client.post(
             "/api/students/bulk",
-            json={"school_id": SCHOOL_B_ID, "students": [row]},
+            # The current dialog's commit marker (go-live U1).
+            json={"school_id": SCHOOL_B_ID, "students": [row], "located_by_check": True},
             headers=hdr(client, DIRECTOR_A, SCHOOL_A_ID),
         )
         assert uploaded.status_code == 200, uploaded.text

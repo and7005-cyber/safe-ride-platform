@@ -115,7 +115,10 @@ beforeEach(() => {
   mocks.post.mockImplementation(async (path: string, body: { students: Row[] }) => {
     if (path === "/api/students/bulk/validate") return { rows: triageOf(body.students) };
     if (path === "/api/students/bulk") {
-      return { inserted: 119, updated: 0, skipped: 1, parentAssignments: 0, notes: [], errors: [] };
+      return {
+        inserted: 119, updated: 0, skipped: 1, unpinned: 1, parentAssignments: 0,
+        notes: [], errors: [],
+      };
     }
     throw new Error(`unexpected ${path}`);
   });
@@ -157,6 +160,9 @@ describe("BulkUploadDialog", () => {
 
     const commits = calls("/api/students/bulk");
     expect(commits).toHaveLength(1);
+    // The marker tells the server this dialog sends the check's pins (a tab
+    // opened before go-live U1 sends none, and the server refuses it).
+    expect(commits[0][1].located_by_check).toBe(true);
     const sent = commits[0][1].students as Array<Row & { duplicate_action?: string }>;
     expect(sent).toHaveLength(120);
     expect(sent.map((s) => s.name)).toEqual(
@@ -178,6 +184,33 @@ describe("BulkUploadDialog", () => {
         expect([i, s.home_lat, s.home_lng]).toEqual([i, expected.lat, expected.lng]);
       }
     });
+
+    // The result says how many students came in without a pin.
+    expect(screen.getByTestId("bulk-result")).toHaveTextContent(
+      "1 student imported without a pin",
+    );
+  });
+
+  it("shows the check's note on a row it ran out of time to locate", async () => {
+    const note = "Not checked in time — place the pin by hand or import without a pin";
+    mocks.post.mockImplementation(async (path: string, body: { students: Row[] }) => {
+      if (path !== "/api/students/bulk/validate") throw new Error(`unexpected ${path}`);
+      return {
+        rows: triageOf(body.students).map((t) =>
+          t.index === 1
+            ? { ...t, lat: null, lng: null, provider: null, status: "failed", location_note: note }
+            : t,
+        ),
+      };
+    });
+    renderDialog();
+    chooseFile(fileOf("pupils.csv", csvOf(2)));
+
+    expect(await screen.findByTestId("bulk-triage-summary")).toHaveTextContent(
+      "1 located · 0 to confirm · 1 not located",
+    );
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByText(/couldn't be located/)).not.toBeInTheDocument();
   });
 
   it("sends Excel's typed cells with the types the server's BulkRow expects", async () => {

@@ -1,3 +1,5 @@
+import time
+
 from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel
 
@@ -169,6 +171,11 @@ class BulkPayload(BaseModel):
     # it is IGNORED — the Release 4 stray-school_id rule.
     school_id: str | None = None
     students: list[BulkRow]
+    # The commit marker (go-live U1): the current dialog sends true on POST
+    # /bulk, meaning every located row carries the check's coordinates. A tab
+    # opened before that release sends no marker — and no coordinates, since
+    # it relied on the commit to geocode — so the commit refuses its body.
+    located_by_check: bool = False
 
 
 # Import caps (go-live U1, after hardening U15). The dialog refuses a file over
@@ -178,6 +185,19 @@ class BulkPayload(BaseModel):
 # with a list-shaped detail the client cannot show.
 BULK_VALIDATE_MAX_ROWS = 50
 BULK_COMMIT_MAX_ROWS = 500
+
+# The check's geocoding deadline, in seconds from the start of the request: a
+# row reached after it is not looked up (it comes back 'failed' with
+# NOT_CHECKED_NOTE), so a chunk of slow lookups answers before the API's
+# 30-second timeout. Only the lookup already running at the deadline can
+# overrun it (geo_service gives each provider call 8 s, so Google then
+# Nominatim is 16 s at worst): 12 s plus that stays under 30 s. The clock is
+# a module attribute so tests can replace it.
+BULK_VALIDATE_GEOCODE_SECONDS = 12.0
+_validate_clock = time.monotonic
+NOT_CHECKED_NOTE = "Not checked in time — place the pin by hand or import without a pin"
+
+OUT_OF_DATE_MESSAGE = "This page is out of date. Reload the page and choose the file again."
 
 
 def _check_bulk_size(payload: BulkPayload, cap: int, message: str) -> None:
@@ -290,22 +310,33 @@ def delete_student(
 ROUTE_COLUMN_NOTE = "route column ignored — routes come from the fleet plan"
 
 
-def _triage_row(row: BulkRow) -> dict:
+def _triage_row(row: BulkRow, *, in_time: bool = True) -> dict:
     """Geocode one bulk row and classify it (U8/R15): resolved (a confident
     provider result or coords already supplied), ambiguous (only the low-
     confidence fallback resolved it — the operator should confirm the proposed
-    pin), or failed (no coordinates — the operator places the pin by hand)."""
+    pin), or failed (no coordinates — the operator places the pin by hand).
+
+    ``in_time=False`` (the check's deadline has passed) skips the lookup: a
+    row that needs one comes back failed with NOT_CHECKED_NOTE as its
+    ``location_note``; a row that brought its own coordinates is unaffected."""
     lat, lng, provider, label, status = row.home_lat, row.home_lng, None, None, "resolved"
+    note = None
     if lat is None or lng is None:
-        hit = geo_service.geocode(row.home_address, allow_fallback=True) if row.home_address else None
+        hit = None
+        if row.home_address and in_time:
+            hit = geo_service.geocode(row.home_address, allow_fallback=True)
+        elif row.home_address:
+            note = NOT_CHECKED_NOTE
         if hit:
             lat, lng, provider, label = hit["lat"], hit["lng"], hit["provider"], hit.get("label")
             status = "resolved" if provider in ("google", "mapbox") else "ambiguous"
         else:
+            lat = lng = None
             status = "failed"
     return {
         "index": None, "name": row.name, "address": row.home_address,
         "lat": lat, "lng": lng, "provider": provider, "label": label, "status": status,
+        "location_note": note,
         # R17: the column is informational-only now — no resolution lookup, the
         # same note whether or not a route by that name exists.
         "route_name": row.route_name,
@@ -322,7 +353,12 @@ def bulk_validate(payload: BulkPayload, scope: SchoolScope = Depends(require_sta
     table (ambiguous rows confirm the proposed pin in one click, failed rows
     open the map picker, duplicates choose skip-or-update) and only then POSTs
     /bulk to commit. The school is the request scope (U6); the payload's
-    school_id is ignored."""
+    school_id is ignored.
+
+    Geocoding stops at the deadline (BULK_VALIDATE_GEOCODE_SECONDS from the
+    start of the request): later rows that need a lookup come back failed
+    with NOT_CHECKED_NOTE, so a slow chunk answers instead of timing out."""
+    deadline = _validate_clock() + BULK_VALIDATE_GEOCODE_SECONDS
     _check_bulk_size(
         payload, BULK_VALIDATE_MAX_ROWS,
         "A check takes at most {cap} rows at a time (this request has {count}). "
@@ -338,7 +374,7 @@ def bulk_validate(payload: BulkPayload, scope: SchoolScope = Depends(require_sta
         rows = []
         for index, row in enumerate(payload.students):
             rows.append({
-                **_triage_row(row),
+                **_triage_row(row, in_time=_validate_clock() < deadline),
                 "index": index,
                 "duplicate_of": duplicates.get(_bulk_name_key(row.name)),
             })
@@ -353,6 +389,22 @@ def bulk_upload(
     scope: SchoolScope = Depends(require_staff),
     user: dict = Depends(get_current_user),
 ):
+    """Commit a checked upload (U10, go-live U1).
+
+    The coordinates come from the validate step: the dialog sends, with every
+    row, the pin the check found (or the file's own, a confirmed proposal, or
+    a hand-placed pin). The commit NEVER geocodes — looking hundreds of
+    addresses up again cannot fit the API's 30-second budget — so a row
+    without both coordinates imports without a pin (half a pin counts as
+    none), and a duplicate-update row without one keeps the existing pin.
+
+    A body without ``located_by_check`` comes from a tab opened before this
+    release, whose dialog left located rows' coordinates for the commit to
+    find: it is refused before anything is written. The summary's
+    ``unpinned`` counts the rows imported (inserted or updated) that left the
+    student without a pin."""
+    if not payload.located_by_check:
+        raise BadRequestError(OUT_OF_DATE_MESSAGE)
     _check_bulk_size(
         payload, BULK_COMMIT_MAX_ROWS,
         "An upload takes at most {cap} rows (this one has {count}). "
@@ -370,6 +422,7 @@ def bulk_upload(
         inserted = 0
         updated = 0
         skipped = 0
+        unpinned = 0
         parent_assignments = 0
         notes: list[str] = []
         errors: list[str] = []
@@ -408,6 +461,8 @@ def bulk_upload(
                 # No geocoding here: the row carries the validate step's
                 # coordinates, or none (it imports unpinned).
                 data = _clean_student(row.model_dump(), geocode=False)
+                if data.get("home_lat") is None or data.get("home_lng") is None:
+                    data["home_lat"] = data["home_lng"] = None  # never half a pin
                 data["school_id"] = school_id
                 name_key = _bulk_name_key(row.name)
                 duplicate = duplicates.get(name_key)
@@ -418,6 +473,7 @@ def bulk_upload(
                     if row.duplicate_action == "update":
                         result = dao.update_bulk_student(scope, str(duplicate["id"]), data)
                         updated += 1
+                        unpinned += 0 if result["pinned"] else 1
                         parent_assignments += result["parent_links"]
                         touched_students.append(str(duplicate["id"]))
                         touched_routes.extend(result["route_ids"])
@@ -429,6 +485,7 @@ def bulk_upload(
                     continue
                 result = dao.insert_bulk_student(scope, data)
                 inserted += 1
+                unpinned += 1 if data["home_lat"] is None else 0
                 parent_assignments += result["parent_links"]
                 touched_students.append(str(result["id"]))
                 # The fresh insert is now the school's existing student by this
@@ -458,6 +515,7 @@ def bulk_upload(
             "inserted": inserted,
             "updated": updated,
             "skipped": skipped,
+            "unpinned": unpinned,
             "parentAssignments": parent_assignments,
             "notes": notes,
             "errors": errors,

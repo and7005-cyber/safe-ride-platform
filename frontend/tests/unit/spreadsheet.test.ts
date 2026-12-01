@@ -129,6 +129,30 @@ describe("parsing", () => {
     ]);
   });
 
+  it("reads a UTF-8 CSV without a BOM as UTF-8, keeping names with diacritics", async () => {
+    // Kikuyu names carry ũ and ĩ. Excel's plain "CSV" and most other tools
+    // write UTF-8 without a BOM; read as bytes, SheetJS would take it for
+    // Latin-1 and garble every such name.
+    const text = "name,parent_name,home_address\nWanjirũ Kĩmani,Test Parent Ũ,1 Sample Lane\n";
+    expect(await readSpreadsheetRows(fileOf("pupils.csv", text))).toEqual([
+      { name: "Wanjirũ Kĩmani", parent_name: "Test Parent Ũ", home_address: "1 Sample Lane" },
+    ]);
+    // The same file with a BOM reads the same, BOM dropped from the header.
+    expect(await readSpreadsheetRows(fileOf("pupils.csv", `﻿${text}`))).toEqual([
+      { name: "Wanjirũ Kĩmani", parent_name: "Test Parent Ũ", home_address: "1 Sample Lane" },
+    ]);
+  });
+
+  it("still reads a CSV saved in the Windows code page (not valid UTF-8)", async () => {
+    // Excel's plain "CSV (Comma delimited)" on Windows writes é as the one
+    // byte 0xE9, which is not UTF-8: the file is read as bytes, as before.
+    const ascii = (s: string) => Array.from(s, (c) => c.charCodeAt(0));
+    const bytes = new Uint8Array([...ascii("name,grade\nRen"), 0xe9, ...ascii("e Test,G1\n")]);
+    expect(await readSpreadsheetRows(fileOf("pupils.csv", bytes.buffer))).toEqual([
+      { name: "Renée Test", grade: "G1" },
+    ]);
+  });
+
   it("gives the CSV and the matching .xlsx the same rows", async () => {
     const fromCsv = await readSpreadsheetRows(
       fileOf("pupils.csv", csv),

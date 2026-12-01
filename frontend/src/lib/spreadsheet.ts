@@ -151,6 +151,23 @@ export function checkSpreadsheetFile(file: Pick<File, "name" | "size">): Spreads
 }
 
 /**
+ * A CSV's bytes as UTF-8 text with any BOM dropped, or null when they are not
+ * valid UTF-8. Given the bytes, SheetJS reads a CSV without a BOM as Latin-1,
+ * which garbles every name with a diacritic ("Wanjirũ") in the UTF-8 that
+ * Google Sheets, Numbers and LibreOffice write. A file that is not valid
+ * UTF-8 is most likely Excel's plain "CSV" in the Windows code page: the
+ * caller reads its bytes as before, which keeps a name such as "Renée".
+ */
+function utf8Text(data: Uint8Array): string | null {
+  try {
+    // `fatal` refuses invalid UTF-8; the decoder drops a leading BOM itself.
+    return new TextDecoder("utf-8", { fatal: true }).decode(data);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Parses the first sheet into header-keyed rows (blank rows skipped, empty
  * cells as ""), or throws the refusal to show. Each dialog then applies its
  * own normalisation to the rows.
@@ -160,14 +177,18 @@ export async function readSpreadsheetRows(file: File): Promise<SheetRow[]> {
   // A view, not a copy: SheetJS detects the format with `instanceof`, which
   // an ArrayBuffer from another realm (a test runner's File) would fail.
   const data = new Uint8Array(await file.arrayBuffer());
+  const text = kind === "csv" ? utf8Text(data) : null;
   // A CSV is read as the literal text of each cell (`raw`). Without it the
   // parser guesses types: "06:45" becomes a fraction of a day (which the
   // planner's HH:MM check and the pickup time cannot use) and a phone number
   // loses its leading "+" or "0". The dialogs convert coordinates themselves.
   // An .xlsx is read with its number formats (`cellNF`) for readableCells.
-  const workbook = XLSX.read(data, {
-    type: "array", raw: kind === "csv", cellNF: kind === "xlsx", sheets: 0,
-  });
+  const workbook =
+    text !== null
+      ? XLSX.read(text, { type: "string", raw: true, sheets: 0 })
+      : XLSX.read(data, {
+          type: "array", raw: kind === "csv", cellNF: kind === "xlsx", sheets: 0,
+        });
   const sheetName = workbook.SheetNames[0];
   const sheet = sheetName === undefined ? undefined : workbook.Sheets[sheetName];
   if (!sheet) throw new Error("The file has no sheet to read.");

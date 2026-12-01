@@ -59,6 +59,8 @@ interface TriageRow {
   provider: string | null;
   label: string | null;
   status: "resolved" | "ambiguous" | "failed";
+  /** Why a failed row was not located, e.g. the check ran out of time. */
+  location_note?: string | null;
   route_name: string | null;
   route_note: string | null;
   duplicate_of: { id: string; name: string; home_address?: string | null } | null;
@@ -78,6 +80,8 @@ interface CommitResult {
   inserted: number;
   updated: number;
   skipped: number;
+  /** Students imported (inserted or updated) without a home pin. */
+  unpinned?: number;
   parentAssignments: number;
   notes: string[];
   errors: string[];
@@ -229,7 +233,9 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
   // Step 2: commit — the rows plus the operator's resolutions (the check's
   // coordinates for every located row, hand-placed pins with provenance
   // 'picked', and the per-duplicate skip/update choice). The commit never
-  // geocodes, so every pin it should store travels with the row.
+  // geocodes, so every pin it should store travels with the row, and
+  // `located_by_check` tells the server so: it refuses a commit without it,
+  // which only a tab opened before this release still sends.
   const commit = async () => {
     if (!triage) return;
     setBusy(true);
@@ -261,6 +267,7 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
       });
       const res: CommitResult = await api.post("/api/students/bulk", {
         students,
+        located_by_check: true,
       });
       setResult(res);
       setTriage(null);
@@ -369,7 +376,7 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
                         <span className="text-muted-foreground">
                           {placedPin(t.index)
                             ? "Pin placed by hand."
-                            : `"${t.address}" couldn't be located.`}
+                            : (t.location_note ?? `"${t.address}" couldn't be located.`)}
                         </span>
                         <Button
                           size="sm"
@@ -451,6 +458,13 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
               <p><span className="font-medium text-success">{result.inserted}</span> students inserted.</p>
               {result.updated > 0 && <p><span className="font-medium">{result.updated}</span> existing students updated.</p>}
               {result.skipped > 0 && <p><span className="font-medium">{result.skipped}</span> duplicate rows skipped.</p>}
+              {(result.unpinned ?? 0) > 0 && (
+                <p>
+                  <span className="font-medium">{result.unpinned}</span>{" "}
+                  {result.unpinned === 1 ? "student" : "students"} imported without a pin — place
+                  them from their record or the pin map.
+                </p>
+              )}
               <p><span className="font-medium">{result.parentAssignments}</span> parent assignments created.</p>
               {result.notes.length > 0 && (
                 <ul className="ml-4 list-disc text-xs italic text-muted-foreground">
