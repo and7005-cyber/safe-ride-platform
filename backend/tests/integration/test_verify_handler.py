@@ -42,7 +42,7 @@ def test_unknown_check_set_is_rejected_with_the_valid_list(verify):
     assert set(result["valid_check_sets"]) == {
         "migrations", "migration-011", "baseline", "post-apply",
         "tenancy-preflight", "tenancy-post-move", "tenancy-rls", "gps",
-        "hardening", "restore-compare",
+        "hardening", "restore-compare", "golive",
     }
 
 

@@ -74,7 +74,49 @@ def test_the_existing_sets_keep_their_parameter_kinds():
         "gps": ["none"],
         "hardening": ["none"],
         "restore-compare": ["timestamp"],
+        "golive": ["school"],
     }
+
+
+def test_the_golive_set_is_school_scoped_and_read_only():
+    entries = vh._CHECK_SETS["golive"]
+    assert [label for label, _, _ in entries] == [
+        "run-scorecard", "school-inventory", "driver-readiness",
+    ]
+    write = re.compile(
+        r"\b(insert|update|delete|merge|upsert|truncate|drop|alter|create|grant|"
+        r"revoke|copy|call|do|lock|vacuum|set_config|nextval|setval)\b"
+    )
+    for label, sql, kind in entries:
+        assert kind == vh.SCHOOL, label
+        text = sql.lower()
+        assert text.startswith(("select ", "with ")), label
+        assert not write.search(text), (label, write.search(text))
+        # The nightly job purges these within about a week; a reader whose
+        # question spans the two-week test must not depend on them.
+        assert "auth_sessions" not in text and "pin_login_failures" not in text, label
+        # No personal data leaves: no email, phone or person's name column.
+        for column in ("email", "phone", "full_name", "student_name", "parent_name"):
+            assert not re.search(rf"\.{column}\b", text), (label, column)
+        # The only names read are labels: the route's and the bus's.
+        assert set(re.findall(r"\b(\w+)\.name\b", text)) <= {"rt", "b"}, label
+
+
+def test_the_golive_set_binds_the_school_to_every_placeholder(fake_conn):
+    school = "5CAE0000-0000-0000-0000-000000000002"
+    result = vh.handler({"checks": "golive", "school_id": school})
+    assert result["status"] == "ok"
+    assert len(fake_conn.calls) == 3
+    for sql, params in fake_conn.calls:
+        assert sql.count("%s") >= 1
+        assert params == (school.lower(),) * sql.count("%s")
+
+
+def test_the_golive_set_refuses_a_missing_school_before_connecting(no_conn):
+    for payload in ({"checks": "golive"}, {"checks": "golive", "school_id": "nope"}):
+        result = vh.handler(payload)
+        assert result["status"] == "error"
+        assert "school_id" in result["reason"]
 
 
 def test_no_check_names_an_email_address_beyond_the_seed_demo_ones():
