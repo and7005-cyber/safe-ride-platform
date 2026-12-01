@@ -23,13 +23,13 @@ Your PIN works only at your own school, so each phone is set up for your school 
 **Open the installed app** — the SafeRide icon on your home screen — not a link in a chat or a browser tab. On iPhones the installed app and Safari keep separate settings, and the phone forgets them after about a week without use, so always use the same installed app.
 
 1. Open the installed app and tap the **Driver PIN** tab.
-2. When it asks for the driver code — **"Enter the driver code from your school office"** — type the **Driver code** the office gave you and tap **Continue**. Capitals or small letters both work, with or without the hyphen, and the letters O, I and L are read as the digits 0, 1 and 1.
+2. When it asks for the driver code — **"Enter the driver code from your school office"** — type the **Driver code** the office gave you (eight letters and numbers, like `GFA0-7K1Q`; **not your PIN**, which comes at step 4) and tap **Continue**. Capitals or small letters both work, with or without the hyphen, and the letters O, I and L are read as the digits 0, 1 and 1.
 3. The app shows a school's name and asks **"Is this your school?"**. Tap **Yes, that's my school** if it is yours, or **No, enter a different code** to type the code again.
 4. Type your PIN and tap **Sign In with PIN**.
 
 If it shows another school's name, tap **Change school**. The office may also send you a link or a QR code instead of the code; opening it does the same as typing the code, and the app still asks "Is this your school?". If the link opens in a browser instead of the installed app, open the installed app and type the code instead.
 
-If the app says **"That code didn't match a school. Ask your school office for the current code or link."**, the code was mistyped or the office has replaced it — ask the office for the current one. **"That isn't a driver code. The school code in Settings is a different code."** means you typed the school code (it looks like `MSB-001`); ask the office for the driver code instead.
+If the app says **"That code didn't match a school. Ask your school office for the current code or link."**, first check that you did not type your six-digit PIN there: the driver code comes first, the PIN only after you confirm your school. Otherwise the code was mistyped or the office has replaced it — ask the office for the current one. **"That isn't a driver code. The school code in Settings is a different code."** means you typed the school code (it looks like `MSB-001`); ask the office for the driver code instead.
 
 ### Every other day
 
@@ -231,7 +231,7 @@ The school office sees the report immediately on their Alerts page, and for dela
 | "Too many PIN attempts. Try again shortly." | Wait about a minute, then try again. |
 | "Sign-in for your school is paused for a few minutes. Try again in N minutes." | Wait the minutes shown, then sign in again. A run you are already signed in to is not affected. |
 | The app asks for the driver code | This phone is not set up for your school yet (a new phone, or the phone forgot after a week unused). Open the installed app and type the driver code from your school office. |
-| "That code didn't match a school. …" | Ask the office for the current driver code or link — it may have been replaced. |
+| "That code didn't match a school. …" | If you typed your PIN there, type the driver code instead; the PIN comes after you confirm your school. Otherwise ask the office for the current driver code or link — it may have been replaced. |
 | "That isn't a driver code. …" | You typed the school code. Ask the office for the driver code. |
 | The PIN form shows another school's name | Tap **Change school**, confirm, and type your school's driver code. |
 | "No bus is assigned to you yet." | The office must assign you a bus. |
