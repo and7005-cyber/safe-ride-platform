@@ -4,6 +4,9 @@
   **with mail on**; smoke, rollback rehearsal and drills done ("Deployed").
   The next-morning checks (2026-11-27) and the first 48 hours (to
   2026-11-28 12:22Z) are done, with no rollback: fix forward from here.
+- **Migration 018** (the `driver-last-sign-in-per-school` fix, PR #28)
+  deployed 2026-11-30 from `main` `6ea98e1`; every Go item and the
+  first nightly run met ("Migration 018").
 - **Date:** 2026-11-26, started 12:07Z (planned 09:30 GMT; first planned
   for 2026-12-04) ·
   **Release commit:** `634224a`, tagged `release/1b`: `main` after PR #22
@@ -791,6 +794,57 @@ Read at 11:30–11:36Z (+47 h) and at 12:23Z (+48 h):
 - **Rollback decision:** none needed. The window closed at 12:22Z; fix
   forward from here.
 
+### Migration 018 (2026-11-30 and 2026-12-01)
+
+The fix for the `driver-last-sign-in-per-school` finding (below), shipped
+as one deploy (code and 018 together) on the user's go, by the checklist's
+"Shipping the driver-last-sign-in fix" from `infra/`, from `main` `6ea98e1`
+(PR #28; untagged). The rollback target stays `release/1b` (`634224a`),
+which never touches the column. Overrides: `MailEnabled` `true` and
+`ConcurrencyAlarmThreshold` 800, every other parity parameter at its
+default (the live values); `API_TIMEOUT_MS` unset. No runs (school
+holiday).
+
+- **Before** (12:18Z): `verify-db.sh --strict hardening` exit 0, saved as
+  the baseline: the four Msingi Bora placeholder drivers `null` (their
+  PINs, re-issued on the deploy day, were given to no one), Voluntari
+  Academy's test driver 2026-11-26 14:26:17Z; `open_runs` 0; the last
+  retention run (`run_id` 5) `ok`; 18 alarms `OK` in af-south-1; health
+  `634224a`.
+- **The deploy** (12:19:08–12:22:15Z): the open-runs guard 0, twice; the
+  gate's table: six `Modify`, no `Add` or `Remove`, no `Replacement`, no
+  `WARN`: `ApiFunction` (`Code`, `Environment`), `MigrateFunction`
+  (`Code`), `VerifyFunction` (`Code`), and three dynamic rows,
+  `HttpApi` `Body`, `RetentionSchedulerRole` `Policies` and
+  `RetentionSchedule` `Target` ("Findings"); `y` at 12:21:30Z. The
+  migrate step: `applied` `018_driver_last_pin_sign_in`, seeds skipped,
+  `app_role` synced.
+- **Go** (12:22–12:24Z): health `6ea98e1`, `db` `ok`;
+  `--strict hardening` exit 0, the check's rows now `school_id`,
+  `user_id`, `last_pin_sign_in_at`; the test driver backfilled with the
+  baseline's 14:26:17Z, the four placeholders `null` (no surviving
+  session to copy, as designed); every other check unchanged apart from
+  the retention run's age; no ERROR or `5xx` line in the three functions
+  since 12:19Z and no `5xx` at the gateway (12:15–12:30Z); no sign-in in
+  the code-before-migrate window; 18 alarms `OK`.
+- **The test sign-in** (12:59Z, the operator by hand): the stamp moved to
+  2026-11-30 12:59:02Z; `--strict hardening` exit 0, the placeholders
+  still `null`, no ERROR line. The first try typed the six-digit PIN into
+  the driver-code box ("Findings").
+- **After the first nightly run** (read 2026-12-01 10:35Z): `run_id` 6
+  `ok` at 22:30:55Z, `trail_batches` 2, every other count 0; the stamp
+  still 12:59:02Z, the placeholders `null`; `--strict hardening` exit 0;
+  the one other change, `stale-sessions` `auth_preauth_tokens` 0 → 1, a
+  token that passed the same 7-day cutoff after the run (the next run
+  deletes it); `open_runs` 0; 18 alarms `OK`; no ERROR, `Traceback` or
+  timeout line in the three functions since the sign-in.
+- **Not yet seen live:** that run deleted no session, so the case the fix
+  is for (every one of a driver's sessions purged) first happens with the
+  2026-12-08 22:30Z run, when the test driver's 11-30 session passes 7
+  days expired (unless the driver signs in again). The local regression
+  test covers it.
+- **Cost:** none; one nullable column and one `UPDATE` per PIN sign-in.
+
 ### Findings and follow-ups
 
 - **The checklist's frontend row** reads the gate's summary view: expect
@@ -810,13 +864,24 @@ Read at 11:30–11:36Z (+47 h) and at 12:23Z (+48 h):
   job deletes once expired for 7 days: after the first run every Msingi Bora
   driver reads `null`, which the checklist calls "never signed in". The
   check or its wording needs fixing before it is used to find drivers.
-  **Fixed in code, not deployed** (branch `fix/driver-last-sign-in`):
+  **Fixed and deployed** 2026-11-30 (PR #28, "Migration 018" above):
   migration 018 adds `app_users.last_pin_sign_in_at`, which a PIN sign-in
   stamps in the session's own transaction and the retention job never
   deletes; the check reads it (as `last_pin_sign_in_at`) and 018 backfills
   it from the PIN sign-in sessions that still exist when it applies (an
   older sign-in stays null). Deploy steps: the checklist's "Shipping the
   driver-last-sign-in fix".
+- **Two more dynamic change-set rows:** a release that changes
+  `MigrateFunction` also shows `RetentionSchedulerRole` `Policies` and
+  `RetentionSchedule` `Target` as `Modify`, since both take
+  `MigrateFunction.Arn` (first seen with 018). Like `HttpApi`'s `Body` they
+  resolve to no change: `--include-property-values` leaves them out. Now in
+  the checklist's 018 table; the next release's expected table needs them.
+- **Driver code first, then the PIN:** twice (the deploy day's smoke and
+  018's test sign-in) the operator typed the six-digit PIN into the
+  driver-code box; the phone answers "That code didn't match a school" and
+  sends nothing. The driver and admin guides now say to check for this
+  first.
 - **Stale tabs:** a tab or app opened before a frontend deploy keeps the old
   screens until it is closed. A 1a tab on 1b cannot set a PIN; offices and
   drivers need the "close it completely and open it again" line.
@@ -833,8 +898,9 @@ Read at 11:30–11:36Z (+47 h) and at 12:23Z (+48 h):
   worth a look only if a request fails with it.
 - **Retention and sessions:** the second night deleted the 8 sessions
   that had passed 7 days expired since the first run, so `stale-sessions`
-  stays near 0, and `driver-last-sign-in-per-school` reads `null` for a
-  driver 7 days after their last session expires (the finding above).
+  stays near 0, and `driver-last-sign-in-per-school` read `null` for a
+  driver 7 days after their last session expired (the finding above,
+  fixed by 018).
 
 ### Cost
 
@@ -850,9 +916,12 @@ daily spend unchanged.
 - **Before the first route day** (the checklist's freeze readiness
   check, two working days before the term; it carries into Release 2's
   record), with the first school morning's reads: database connections
-  at the peak, the drivers' sign-ins and the `gps` trail rows. Deploy
-  the `driver-last-sign-in-per-school` fix (migration 018, "Findings")
-  first, before the schools' drivers sign in for the term.
+  at the peak, the drivers' sign-ins and the `gps` trail rows. The
+  `driver-last-sign-in-per-school` fix is live (migration 018): a `null`
+  there now means no PIN sign-in since 018, and the four Msingi Bora
+  drivers read `null` until their first.
+- The read after the 2026-12-08 22:30Z run ("Migration 018": not yet seen
+  live).
 - The checklist follow-ups in "Findings and follow-ups".
 - The Samsung Internet check before Release 2 enforces the CSP (the 1a
   record).

@@ -1356,18 +1356,40 @@ reads it. It ships with the code that writes it, on a deploy of its own or
 with the next backend release, before the schools' drivers sign in for the
 term. From `infra/`:
 
+**Shipped** 2026-11-30 as one deploy from `main` `6ea98e1` (PR #28); the
+evidence is in the Release 1b record ("Migration 018").
+
 - **Before:** no open runs (the deploy's guard refuses otherwise); save
   `./scripts/verify-db.sh --strict hardening` to the record (the old check's
   `last_session_at` rows are the baseline); `export MAIL_ENABLED=true`, as on
   every backend deploy since 1b.
 - **The window:** `deploy-backend.sh` swaps the code before it migrates, so
   a PIN sign-in in the seconds between fails (500) and is retried.
+- **Expected backend change set** (the 2026-11-30 deploy's gate table): six
+  `Modify`, no `Add` or `Remove`, no `Replacement`, no `WARN` line.
+
+  | Action | LogicalResourceId | ResourceType | Replacement | Changed |
+  |---|---|---|---|---|
+  | Modify | `ApiFunction` | `AWS::Lambda::Function` | `False` | `Code`, `Environment` (`APP_VERSION`) |
+  | Modify | `MigrateFunction` | `AWS::Lambda::Function` | `False` | `Code` |
+  | Modify | `VerifyFunction` | `AWS::Lambda::Function` | `False` | `Code` |
+  | Modify | `HttpApi` | `AWS::ApiGatewayV2::Api` | `False` | `Body`: dynamic, takes `ApiFunction.Arn` (as in 1b) |
+  | Modify | `RetentionSchedulerRole` | `AWS::IAM::Role` | `False` | `Policies`: dynamic, takes `MigrateFunction.Arn` |
+  | Modify | `RetentionSchedule` | `AWS::Scheduler::Schedule` | `False` | `Target`: dynamic, takes `MigrateFunction.Arn` and `RetentionSchedulerRole.Arn` |
+
+  The last two are new since 1b: **every backend release that changes
+  `MigrateFunction` shows them** (1b added both resources, so its table has
+  them as `Add`). Like `HttpApi`'s `Body` they resolve to no change:
+  `describe-change-set --include-property-values` leaves out all three
+  dynamic rows. Carry them into the next release's expected table.
 - **Go:** the migrate result lists `018_driver_last_pin_sign_in` under
   `applied`; `./scripts/verify-db.sh --strict hardening` exits 0 and
   `driver-last-sign-in-per-school` rows carry `last_pin_sign_in_at`, set for
   every baseline driver whose newest surviving session was a PIN sign-in;
   one PIN sign-in by the test driver (the operator's, by hand) stamps that
-  driver's row.
+  driver's row. On the phone, the driver code from the Drivers page's
+  **Driver code** card goes first and the PIN second: a PIN typed into the
+  driver-code box gets "That code didn't match a school" and sends nothing.
 - **No-Go:** a failed migrate leaves the new code live and every PIN
   sign-in failing until 018 applies. Re-run `deploy-backend.sh` at once
   (with no stack changes it goes straight to the migrate step); if 018
