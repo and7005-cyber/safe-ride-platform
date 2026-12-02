@@ -186,7 +186,7 @@ Wednesday 2 December 2026, on the user's go. Each step used a checkout of `main`
 - **Bulk geocoding throughput.**
   - **What happens:** with the production geocoder, one 50-row validate of unpinned addresses locates about 17 rows before the 12 s deadline. The rest come back "Not checked in time" and import without a pin, or get placed by hand.
   - **Why it matters:** this is safe, but a real school list would arrive about two-thirds unpinned.
-  - **Proposed fix:** smaller validate chunks for the client (about 10 rows, about 7 s each) in a frontend-only `release/2.1`, before Kuumbai's rehearsal and the Msingi Bora load (14–18 December). This is the user's call.
+  - **Fixed the same day** by `release/2.1` (below), on the user's go.
 - **The npm audit drifts between certification and the deploy:** three advisories appeared overnight. Re-run `npm audit --omit=dev` on the deploy day before the frontend step, as this deploy did.
 - **The test files are synthetic and nothing was imported.** The `example.com` addresses and `+2547000000xx`-style placeholder numbers were never sent anything.
 
@@ -196,3 +196,23 @@ Wednesday 2 December 2026, on the user's go. Each step used a checkout of `main`
 - The rollback window is open until the first Voluntari test run on 7 December:
   - redeploy `release/1b.1`, then `release/1b`;
   - no `clear-school` apply has run, so a redeploy loses nothing.
+
+## Release 2.1 (deployed 2026-12-02)
+
+- **Change:** the import dialog checks 10 rows per validate instead of 50 (`VALIDATE_CHUNK_ROWS`). The server caps are unchanged (50 per check, 500 per commit). Frontend only: the backend's one change is a comment, so it was not redeployed and health still reports `1f71ecf`.
+- **Code:** PR #33 (`340fcf9`), merged 2026-12-02 08:45:39Z as `c4bde41`, tree identical. Tag `release/2.1` = `c4bde41`, replacing `release/2` for the frontend.
+- **Tests:**
+  - the dialog test was changed first and seen failing (twelve 10-row checks, row 51 opening chunk 6 and row 101 chunk 11), then passed;
+  - `scripts/certify.sh` from a freshly reset seed exited 0 at 08:43Z: backend unit 1098 passed, integration 697 passed, typecheck clean, vitest 500 passed, build passes, Playwright 111 passed (5.8 min).
+- **Before the deploy:** `npm ci`. `npm audit --omit=dev` showed the same 7 entries as Release 2's accepted list, and nothing new.
+- **Frontend deploy:** 08:46:02–08:46:20Z. "No changes to deploy", sync, invalidation. The site serves `assets/index-B1XsHG3u.js`; `index-C9IYWjYA.js` was removed.
+- **Go**, in the director's browser after a reload onto the new bundle:
+
+  | Item | Result |
+  |---|---|
+  | 50 real Nairobi-area addresses, no pins | Five validates, 200, Lambda 6,607 / 6,099 / 7,271 / 6,536 / 6,838 ms (about 34 s in all). Triage: **50 located** · 0 to confirm · 0 not located, with no "Not checked in time". |
+  | 120-row file with pins | Twelve validates, 200, 08:57:07–08:57:09Z (9–43 ms each). Triage: 120 located. |
+  | Nothing imported | Closed with **Done**. No `POST /api/students/bulk`; the school still lists 3 students. |
+  | Errors and alarms | 0 `ERROR`/`Traceback` lines. Alarms 18 of 18 `OK` (af-south-1), 4 of 4 `OK` (us-east-1). Health `1f71ecf`. |
+
+- **Rollback:** redeploy the frontend from `release/2`, or both stacks from `release/1b.1` then `release/1b` as above.
