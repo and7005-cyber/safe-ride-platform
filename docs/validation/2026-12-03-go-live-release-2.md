@@ -1,12 +1,12 @@
 # Validation record — Release 2, the go-live cut
 
-- **Status: not deployed.** This is the pre-deploy record. The deploy, Go and smoke sections are written on the day.
+- **Status: deployed on Wednesday 2 December 2026**, a day ahead of the planned Thursday, from `release/2` (`1f71ecf`): backend 07:55:49–07:56:34Z, frontend 08:08:02–08:08:19Z. All Go items met; see "Deployed".
 - **Plan:** `docs/plans/2026-12-01-001-feat-go-live-msingi-bora-plan.md`, U1–U5 (origin `docs/brainstorms/2026-12-01-go-live-msingi-bora-requirements.md`, R1–R5 and R29–R31).
 - **Branch:** `feat/go-live-r2`, cut from `main` `f9cc68f`, which includes PR #30.
 - **Rollback target:**
   - backend: `release/1b.1`, which tags `6ea98e1`, the live backend with migration 018;
   - frontend: `release/1b` (`634224a`).
-  - Neither tag exists yet. Both are created and pushed on the user's go.
+  - `release/1b.1` and `release/2` were created and pushed on 2026-12-01, after PR #32 merged.
 - **Surface:**
   - **U1:** safe spreadsheet import.
   - **U2:** package upgrades.
@@ -63,6 +63,16 @@
 | `react-router` / `react-router-dom` GHSA-337j-9hxr-rhxg | moderate | Server-rendered hydration only; the app is client-rendered. | react-router 7.18+, second half of January 2027 |
 | `react-router` / `react-router-dom` GHSA-wrjc-x8rr-h8h6 | moderate | Needs a user-supplied value to reach `<Link>`/`navigate`. A search of every navigation target found none. | react-router 7.18+, second half of January 2027 |
 
+Published after this list was made, found by the audit re-run on the deploy day (2026-12-02), and accepted by the user before the frontend deploy. The audit then read 7 entries (5 high, 1 moderate, 1 critical). The live 1b frontend carried all three too.
+
+| Package | Severity | Why accepted | Until |
+|---|---|---|---|
+| `websocket-driver` 0.7.5 (GHSA-v36f-rjg3-3v46 and four related) | critical | Reached only through `firebase` → `@firebase/database` → `faye-websocket`, a Node-only client. The app imports only Firebase's app and messaging parts. The built bundle holds no `websocket-driver` or `faye-websocket` code (searched on 2026-12-02). Every fixed version (0.8.1–0.8.3) was under 7 days old. | Firebase removal (hardening U14), second half of January 2027 |
+| `react-router` GHSA-7m2v-44vx-v55w | moderate | An open redirect through `redirect()` in loaders and actions. The app never calls `redirect()`. | react-router **7.18.3** or later, second half of January 2027 |
+| `react-router` GHSA-x8j4-g9rr-8j87 | high | Polynomial-time matching on URLs with many trailing slashes. A crafted link can freeze the tab of whoever opens it. No server, data or other-user impact, and no 6.x release fixes it. | react-router **7.18.3** or later, second half of January 2027 |
+
+The react-router 7 upgrade after go-live must land on **7.18.3 or later**, not just 7.18.
+
 ## Code review
 
 Twelve reviewers ran (run `20261201-132739-6e0f9de2`): correctness, testing, maintainability, project standards, security, adversarial, reliability, performance, API contract, data migration, agent-native and learnings. There were no P0 findings. The P1 was the size of `verify_handler.py`, fixed by the split.
@@ -113,4 +123,76 @@ None. There is no new resource or service. Running two manual snapshots (U7, U9)
 
 ## Deployed
 
-To be written on the deploy day.
+Wednesday 2 December 2026, on the user's go. Each step used a checkout of `main` = `origin/main` = `release/2` (`1f71ecf`). No run was open at either school, and neither school had a run that day.
+
+### Before (07:43–07:50Z)
+
+- Health showed `6ea98e1`.
+- `verify-db.sh --strict hardening` exited 0, and `tenancy-preflight` exited 0. Both answers were saved as the baseline:
+  - `open-runs` 0;
+  - users by role: admin 1, driver 5, parent 8, none 5;
+  - audit rows: Msingi Bora 72, Voluntari Academy 58.
+- Alarms: 18 of 18 `OK` in af-south-1.
+- Overrides: `MAIL_ENABLED=true` and `CONCURRENCY_ALARM_THRESHOLD=800`. `API_TIMEOUT_MS` and every `ALLOW_*` variable were unset.
+
+### Backend (07:44–07:56:34Z)
+
+- The containerized build packaged version `1f71ecf`. The `open-runs` guard read 0 before the build and again before execute.
+- The change set matched the expected table: six `Modify`, no `Add` or `Remove`, no `Replacement` and no `WARN` line.
+
+  | Action | LogicalResourceId | ResourceType | Replacement | Changed |
+  |---|---|---|---|---|
+  | Modify | `ApiFunction` | `AWS::Lambda::Function` | `False` | `Code`, `Environment` |
+  | Modify | `HttpApi` | `AWS::ApiGatewayV2::Api` | `False` | `Body` (dynamic) |
+  | Modify | `MigrateFunction` | `AWS::Lambda::Function` | `False` | `Code` |
+  | Modify | `RetentionSchedulerRole` | `AWS::IAM::Role` | `False` | `Policies` (dynamic) |
+  | Modify | `RetentionSchedule` | `AWS::Scheduler::Schedule` | `False` | `Target` (dynamic) |
+  | Modify | `VerifyFunction` | `AWS::Lambda::Function` | `False` | `Code` |
+
+- `describe-change-set --include-property-values` left only the three function rows:
+  - the same code object for all three functions;
+  - `ApiFunction`'s only environment change was `APP_VERSION` `6ea98e1` → `1f71ecf`.
+- The user answered `y` at 07:55:49Z. The stack reached `UPDATE_COMPLETE` by 07:56:34Z.
+- Migrate: `applied` was empty and 001–018 were skipped; seeds were skipped (`APP_ENV=production`), `app_role` synced, and provider bootstrap was already applied.
+
+### Frontend (08:08:02–08:08:19Z)
+
+- `npm ci` installed from the lockfile:
+  - `xlsx` 0.20.3 (the tarball's SHA-256 matched the record);
+  - `react-router-dom` 6.30.6;
+  - `postcss` 8.5.33.
+- The production audit then read 7 entries (see "Accepted advisories"). The user accepted the three new ones before this step.
+- The stack showed "No changes to deploy". The iCloud-copy check passed.
+- The S3 sync uploaded the new bundle and deleted the old `index-DJ0EAJZ3.js`. The CloudFront `/*` invalidation was created.
+- The site served `assets/index-C9IYWjYA.js`. `content-security-policy-report-only` was unchanged, as was HSTS.
+
+### Go (08:08–08:27Z)
+
+| Item | Result |
+|---|---|
+| Health | `{"status":"ok","db":"ok","version":"1f71ecf"}` |
+| `hardening --strict` | Exit 0. Differs from the baseline only by time: `stale-sessions` expired-over-7-days 8 → 9, and `last-retention-run` age. |
+| `tenancy-preflight` | Exit 0. Every count matches the baseline. `demo-identities` lists 2 rows instead of 3: the dropped row is the operator's own Voluntari Academy director identity. It was never a demo account and is not disabled. PR #30 (`b92f206`) moved the check from an inline address list to the 014 move log's disabled list. That commit said production output would not change; it did, and the new output is the correct one. Not a data change. |
+| `verify-db.sh golive` | Both schools answer `ok`. Voluntari Academy: 2 runs scored, 3 students, 1 active driver with a PIN. Msingi Bora: no runs in the window, 8 students, 4 placeholder drivers, none ever signed in. |
+| `clear-school.sh dry-run` | Voluntari Academy (08:09:58–08:10:07Z): `committed: false`. Counts came back for every listed table: 5 accounts, all `delete`, with masked emails, and the warning "no director kept", as expected with no `--keep`. The `golive` answer read straight after was identical, so nothing was deleted. The output is not in `infra/.state`, so it cannot stand in for U7's own dry run. |
+| 120-row import | A synthetic `.xlsx` (pins included, placeholder contacts) in the director's browser. Three `POST /api/students/bulk/validate`, all 200, at 08:23:13Z, one after another (50, 50, 20; Lambda 30, 19 and 19 ms). Triage: "120 located · 0 to confirm · 0 not located". The dialog was closed with **Done**: no commit was sent, and the school still lists 3 students. |
+| Timed 50-row validate against the production geocoder | 50 real Nairobi-area places with no pins: one validate, 200, **Lambda 12,258 ms**. It stopped at the 12 s deadline as designed, with no error. Triage: **17 located · 0 to confirm · 33 not located**, and the 33 read "Not checked in time". Google answers about 0.7 s per address, called one after another, so a 50-row chunk of unpinned addresses cannot finish. See "Findings". |
+| Test driver PIN sign-in | Done by the user on the phone at 08:26:46Z: `POST /api/auth/pin-login` 200. Voluntari Academy's `last_pin_sign_in_at` moved from 2026-11-30 12:59:02Z to 2026-12-02 08:26:46Z. |
+| Demo admin | Cannot sign in: `tenancy-post-move` `disabled-identities` shows it disabled. A Msingi Bora `clear-school` dry run (rolled back; `golive` identical after) shows it still holds an active director membership at Msingi Bora, as before this deploy. U9's Msingi Bora clear removes it, so the plan's "holds no active membership" half of this item is met by U9, not U5. |
+| Errors and alarms | 0 `ERROR`/`Traceback`/timeout lines in the three functions since 07:55Z. Alarms 18 of 18 `OK` (af-south-1), 4 of 4 `OK` (us-east-1). |
+
+### Findings
+
+- **Bulk geocoding throughput.**
+  - **What happens:** with the production geocoder, one 50-row validate of unpinned addresses locates about 17 rows before the 12 s deadline. The rest come back "Not checked in time" and import without a pin, or get placed by hand.
+  - **Why it matters:** this is safe, but a real school list would arrive about two-thirds unpinned.
+  - **Proposed fix:** smaller validate chunks for the client (about 10 rows, about 7 s each) in a frontend-only `release/2.1`, before Kuumbai's rehearsal and the Msingi Bora load (14–18 December). This is the user's call.
+- **The npm audit drifts between certification and the deploy:** three advisories appeared overnight. Re-run `npm audit --omit=dev` on the deploy day before the frontend step, as this deploy did.
+- **The test files are synthetic and nothing was imported.** The `example.com` addresses and `+2547000000xx`-style placeholder numbers were never sent anything.
+
+### After it
+
+- Testers and Kuumbai: close the app completely and reopen it. The new backend refuses a bulk commit from a tab opened before this deploy ("This page is out of date…").
+- The rollback window is open until the first Voluntari test run on 7 December:
+  - redeploy `release/1b.1`, then `release/1b`;
+  - no `clear-school` apply has run, so a redeploy loses nothing.
