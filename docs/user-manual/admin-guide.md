@@ -203,7 +203,7 @@ Click **Add Student** and fill in:
 
 The upload happens in **two steps**, and it is **scoped to your active school**: every imported student is enrolled there, and the fleet-plan drafts and pin map only ever see the school's own students.
 
-**Step 1 — check.** Choosing the file doesn't import anything yet. Every row's address is looked up and sorted into three tiers (a large file is checked 50 rows at a time; the button counts the rows checked so far):
+**Step 1 — check.** Choosing the file doesn't import anything yet. Every row's address is looked up and sorted into three tiers (a large file is checked 10 rows at a time; the button counts the rows checked so far). Each address takes up to about a second to look up, so a 500-row file without coordinates takes several minutes to check; rows that already carry coordinates are quick. Keep the tab open until the tiers appear. A row the check couldn't reach in time says **Not checked in time**: place it on the map, or let it import without a pin.
 
 - **Located** — the row has coordinates (supplied in the file, or found with confidence). Nothing to do.
 - **Confirm pin** — only a low-confidence lookup found the address. The row shows the proposed location next to the student's name; click **Confirm pin** to accept it. One click per row.
