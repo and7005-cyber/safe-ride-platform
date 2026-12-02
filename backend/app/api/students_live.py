@@ -179,8 +179,10 @@ class BulkPayload(BaseModel):
 
 
 # Import caps (go-live U1, after hardening U15). The dialog refuses a file over
-# 500 rows before any request, validates it in chunks of 50 (each row may be
-# geocoded, inside the API's 30-second budget) and commits it once. These are
+# 500 rows before any request, validates it in chunks of 10 since release 2.1
+# (each row may be geocoded, about 0.7 s each in production, and the check
+# stops at the deadline below; the cap of 50 is the server's own bound) and
+# commits it once. These are
 # explicit checks rather than a pydantic max_length: that would answer 422
 # with a list-shaped detail the client cannot show.
 BULK_VALIDATE_MAX_ROWS = 50

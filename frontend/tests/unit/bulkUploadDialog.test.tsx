@@ -1,5 +1,7 @@
-// Go-live U1: the bulk upload checks a file in chunks of 50 (the server's
-// validate cap), merges the chunks' triage with each chunk's start offset
+// Go-live U1: the bulk upload checks a file in chunks (10 rows since
+// release 2.1, under the server's validate cap of 50: production geocoding
+// takes about 0.7 s an address and a check stops at 12 s), merges the
+// chunks' triage with each chunk's start offset
 // added back (the server numbers every chunk from 0), then commits once. The
 // commit no longer geocodes, so it must carry the check's coordinates for
 // every located row; an unlocated row goes without a pin.
@@ -135,7 +137,7 @@ describe("BulkUploadDialog", () => {
     expect(document.querySelector('input[type="file"]')).toHaveAttribute("accept", ".xlsx,.csv");
   });
 
-  it("checks 120 rows in chunks of 50, 50 and 20, then commits once with every pin", async () => {
+  it("checks 120 rows in twelve chunks of 10, then commits once with every pin", async () => {
     renderDialog();
     chooseFile(fileOf("pupils.csv", csvOf(120)));
 
@@ -145,8 +147,11 @@ describe("BulkUploadDialog", () => {
       "118 located · 1 to confirm · 1 not located · 1 already enrolled",
     );
     const validates = calls("/api/students/bulk/validate");
-    expect(validates.map(([, body]) => body.students.length)).toEqual([50, 50, 20]);
-    expect(validates[1][1].students[0].name).toBe("Test Pupil 51");
+    // Ten unpinned addresses fit the check's 12 s deadline at production's
+    // ~0.7 s a lookup; fifty did not (17 of 50 located on 2026-12-02).
+    expect(validates.map(([, body]) => body.students.length)).toEqual(Array(12).fill(10));
+    expect(validates[5][1].students[0].name).toBe("Test Pupil 51");
+    expect(validates[10][1].students[0].name).toBe("Test Pupil 101");
     expect(calls("/api/students/bulk")).toHaveLength(0);
 
     // The controls carry the file's row index, offset included.

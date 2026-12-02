@@ -90,10 +90,14 @@ interface CommitResult {
 const EMPTY_PLACE: ResolvedPlace = { address: "", lat: null, lng: null, provenance: "imported" };
 
 /**
- * Rows per check request — the server's cap (BULK_VALIDATE_MAX_ROWS): each
- * row may be geocoded, and one request must fit the API's 30-second budget.
+ * Rows per check request, well under the server's cap (BULK_VALIDATE_MAX_ROWS,
+ * 50). The server geocodes a request's addresses one after another and stops
+ * at BULK_VALIDATE_GEOCODE_SECONDS (12 s), answering the rest "Not checked in
+ * time". Production lookups take about 0.7 s each: a 50-row check of
+ * unpinned addresses located 17 (2026-12-02), so ten rows (~7 s) keep every
+ * row inside the deadline. A 500-row file makes 50 requests.
  */
-export const VALIDATE_CHUNK_ROWS = 50;
+export const VALIDATE_CHUNK_ROWS = 10;
 
 export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const qc = useQueryClient();

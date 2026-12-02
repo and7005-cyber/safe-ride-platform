@@ -1450,3 +1450,26 @@ no runs at either school:
 - **After it:** testers and Kuumbai close the app completely and reopen it,
   because a stale tab keeps the old import dialog. Every later deploy takes
   the next `release/2.N` tag.
+- **Deployed** 2026-12-02 (record `docs/validation/2026-12-03-go-live-release-2.md`).
+  The timed validate located 17 of 50 addresses before the 12 s deadline
+  (production geocoding about 0.7 s per address).
+- **Every `release/2.N` frontend deploy:** run `npm audit --omit=dev` on the
+  day, before the frontend step, and compare it with the record's accepted
+  list. Release 2's list grew by three overnight.
+
+### Release 2.1 (import checks 10 rows at a time)
+
+Frontend only: `VALIDATE_CHUNK_ROWS` 50 → 10, so each check of unpinned
+addresses (about 7 s) ends inside the 12 s deadline. The backend's only
+change is a comment, so it is not redeployed: health keeps reporting
+`1f71ecf`. From `release/2.1`:
+- **Before:** `npm ci`, then `npm audit --omit=dev` against the accepted list.
+- **Frontend:** expect "No changes to deploy", then the dist check, the sync
+  and the invalidation.
+- **Go:**
+  - the 120-row file makes twelve `POST /api/students/bulk/validate`, 10 rows
+    each;
+  - the 50-row real-address file makes five, each under 12 s in the API log
+    (`platform.report` `durationMs`), with no "Not checked in time" row;
+  - close the dialog with **Done**: nothing is imported.
+- **No-Go:** redeploy the frontend from `release/2`.
