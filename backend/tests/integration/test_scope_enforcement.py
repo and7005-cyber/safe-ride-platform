@@ -32,7 +32,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 DRIVER_A_PIN = "0322"
-PARENT_EMAIL = "and7005@gmail.com"
+PARENT_EMAIL = "parent@saferide.test"
 
 _bg_guc_seen: list[str | None] = []
 

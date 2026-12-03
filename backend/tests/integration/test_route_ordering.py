@@ -1781,7 +1781,7 @@ def test_started_run_keeps_its_snapshot_through_a_manual_reorder(client, admin_h
 def test_ordering_endpoints_require_admin(client):
     """Both U7 verbs sit under the admin-only dependency: a parent token is
     rejected before any route lookup runs."""
-    parent_headers = login(client, "and7005@gmail.com", "Test1234")
+    parent_headers = login(client, "parent@saferide.test", "Test1234")
     bogus = uuid.uuid4()
     response = client.put(
         f"/api/fleet/routes/{bogus}/stop-order", json={"order": []}, headers=parent_headers

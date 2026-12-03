@@ -12,7 +12,7 @@ Contract shape rehearsed here: production ids for both schools (Greenfield
 resolves BY NAME, never by the local seed's id), Greenfield demo residue
 (completed runs, one fleet plan, a run-linked incident), Msingi populated
 (students, bus, route, runs), and only two of the five seeded demo
-identities still existing (admin@test.com, and7005@yahoo.it) beside real
+identities still existing (admin@test.com, driver@saferide.test) beside real
 pilot users whose sessions must survive the move.
 """
 
@@ -74,12 +74,12 @@ def rehearsal():
         "(%s, 'Msingi Bora', 'Thika Road', -1.20, 36.90)",
         (PROD_GREENFIELD, PROD_MSINGI),
     )
-    # Identities per the contract: admin + the yahoo demo driver are the only
+    # Identities per the contract: admin + the demo driver are the only
     # seed identities left; the rest are real pilot users the move must not
     # touch (their sessions included).
     users = {
         "admin@test.com": ("admin", None),
-        "and7005@yahoo.it": ("driver", "hmac_sha256$rehearsal-yahoo"),
+        "driver@saferide.test": ("driver", "hmac_sha256$rehearsal-driver"),
         "driver.one@pilot.test": ("driver", "hmac_sha256$rehearsal-d1"),
         "driver.two@pilot.test": ("driver", "hmac_sha256$rehearsal-d2"),
         "driver.three@pilot.test": ("driver", "hmac_sha256$rehearsal-d3"),
@@ -101,7 +101,7 @@ def rehearsal():
         "insert into auth_sessions (user_id, token_hash, expires_at) values "
         "(%s, 'rehearsal-demo-driver-token', now() + interval '8 hours'), "
         "(%s, 'rehearsal-real-parent-token', now() + interval '8 hours')",
-        (ids["and7005@yahoo.it"], ids["parent.one@pilot.test"]),
+        (ids["driver@saferide.test"], ids["parent.one@pilot.test"]),
     )
 
     # Msingi: the populated pilot school.
@@ -239,7 +239,7 @@ def test_raise_paths_then_the_move_then_idempotence(rehearsal):
     # Raise 5: a demo driver still drives a live bus.
     conn.execute(
         "update live_buses set driver_id = %s where name = 'Rehearsal Bus'",
-        (ids["and7005@yahoo.it"],),
+        (ids["driver@saferide.test"],),
     )
     _expect_raise(conn, "demo driver still drives")
     conn.execute("update live_buses set driver_id = null where name = 'Rehearsal Bus'")
@@ -272,14 +272,14 @@ def test_raise_paths_then_the_move_then_idempotence(rehearsal):
         "join app_users u on u.id = m.user_id where m.school_id = %s", (PROD_MSINGI,)
     ).fetchall())
     assert memberships["admin@test.com"] == "director"
-    assert memberships["and7005@yahoo.it"] == "driver"
+    assert memberships["driver@saferide.test"] == "driver"
     assert len([r for r in memberships.values() if r == "driver"]) == 4
 
     disabled = dict(conn.execute(
         "select email, disabled_at is not null from app_users"
     ).fetchall())
     assert disabled["admin@test.com"] is False
-    assert disabled["and7005@yahoo.it"] is True
+    assert disabled["driver@saferide.test"] is True
     assert disabled["parent.one@pilot.test"] is False
     assert disabled["driver.one@pilot.test"] is False
 
@@ -304,7 +304,7 @@ def test_raise_paths_then_the_move_then_idempotence(rehearsal):
     assert detail["greenfield_runs_deleted"] == 3
     assert detail["greenfield_plans_deleted"] == 1
     assert detail["greenfield_incidents_deleted"] == 1
-    assert detail["demo_disabled"] == ["and7005@yahoo.it"]
+    assert detail["demo_disabled"] == ["driver@saferide.test"]
     assert detail["before"]["live_students"] == 2
 
     # Idempotence: a second apply is exit M.

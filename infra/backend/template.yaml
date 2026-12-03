@@ -51,7 +51,7 @@ Parameters:
       Signs web-push sends; empty disables the plain Web Push path.
   VapidSubject:
     Type: String
-    Default: "mailto:and7005@gmail.com"
+    Default: "https://saferidelive.co.ke"
     Description: VAPID subject (mailto:/https:) sent with web-push requests.
   CorsOrigins:
     Type: String

@@ -43,7 +43,7 @@ DRIVER_B_EMAIL = "driver.b@saferide.test"
 DRIVER_B_NAME = "Dan Wekesa"
 DRIVER_A_EMAIL = "francis@saferide.test"
 PARENT_AMINA_ID = "a0000000-0000-0000-0000-000000000002"
-PARENT_AMINA_EMAIL = "and7005@gmail.com"
+PARENT_AMINA_EMAIL = "parent@saferide.test"
 SCHOOL_B_NAME = "IT Second School"
 
 

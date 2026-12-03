@@ -43,11 +43,11 @@ SET row_security = off;
 
 INSERT INTO public.app_users (id, email, password_hash, full_name, phone, pin_hash, created_at) VALUES ('a0000000-0000-0000-0000-000000000001', 'admin@test.com', 'pbkdf2_sha256$200000$seedsaltadmin000$KE0yqk+lLnLKBtBTxl0WeQ++LBE9jr5S+ROr8LBrmeg=', 'Greenfield Admin', '+254700000001', NULL, '2026-06-15 06:14:40.562328+00');
 INSERT INTO public.app_users (id, email, password_hash, full_name, phone, pin_hash, created_at) VALUES ('a0000000-0000-0000-0000-000000000005', 'mary@saferide.test', 'pbkdf2_sha256$200000$seedsaltdriver00$GmCr4H2kX/E4aT6whJEI/LDTB2xgfHaMtKXTTQlJ86w=', 'Mary Wanjiru', '+254700000005', 'hmac_sha256$4d09f578c0d3bfd445c3477650aa4c68ed6db13f27eae306e60eaf9c06c36efd', '2026-06-15 06:14:40.562328+00');
-INSERT INTO public.app_users (id, email, password_hash, full_name, phone, pin_hash, created_at) VALUES ('a0000000-0000-0000-0000-000000000002', 'and7005@gmail.com', 'pbkdf2_sha256$200000$seedsaltparent00$fq8xMN0hAmQISgkN5BnsPiz5JjH4rczW1YKlEZZwlfo=', 'Amina Achieng', '+254700000002', NULL, '2026-06-15 06:14:40.562328+00');
+INSERT INTO public.app_users (id, email, password_hash, full_name, phone, pin_hash, created_at) VALUES ('a0000000-0000-0000-0000-000000000002', 'parent@saferide.test', 'pbkdf2_sha256$200000$seedsaltparent00$fq8xMN0hAmQISgkN5BnsPiz5JjH4rczW1YKlEZZwlfo=', 'Amina Achieng', '+254700000002', NULL, '2026-06-15 06:14:40.562328+00');
 INSERT INTO public.app_users (id, email, password_hash, full_name, phone, pin_hash, created_at) VALUES ('d94fa87f-f565-46e1-a1c2-35fa5e14a221', 'kenesa@example.com', 'pbkdf2_sha256$200000$5ab6180f7bb6a1529a279ab1795b3bf7$pVd2bebUA17mSNeecFEHYsHYEBznoY89VnkdBcrij+o=', 'Joseph Kenesa', NULL, NULL, '2026-06-15 15:06:00.748374+00');
 INSERT INTO public.app_users (id, email, password_hash, full_name, phone, pin_hash, created_at) VALUES ('25f9bc97-1446-4487-9633-2756b5ba0ba0', 'lucy@example.com', 'pbkdf2_sha256$200000$7ce6c70239d0189194d0d815c13ebbd6$RO4o7gQfVyJ8gCKtxCTkv2gkpUQEefJp8ZuExFNyMmA=', 'Lucy Mwangi', NULL, NULL, '2026-06-15 15:08:00.068814+00');
 INSERT INTO public.app_users (id, email, password_hash, full_name, phone, pin_hash, created_at) VALUES ('a0000000-0000-0000-0000-000000000004', 'francis@saferide.test', 'pbkdf2_sha256$200000$seedsaltdriver00$GmCr4H2kX/E4aT6whJEI/LDTB2xgfHaMtKXTTQlJ86w=', 'Francis Ochieng', '+254700000004', 'hmac_sha256$3f481ae5a8b9fa820f486a6e2c742efe6fbfb46bb98931ab77aade1edbd2cc0a', '2026-06-15 06:14:40.562328+00');
-INSERT INTO public.app_users (id, email, password_hash, full_name, phone, pin_hash, created_at) VALUES ('a0000000-0000-0000-0000-000000000003', 'and7005@yahoo.it', 'pbkdf2_sha256$200000$seedsaltdriver00$GmCr4H2kX/E4aT6whJEI/LDTB2xgfHaMtKXTTQlJ86w=', 'Daniel Kamau', '+254700000003', 'hmac_sha256$e41edd9db7b19f56dd1396dfafabc612d805c6050da15cc6b867e42a2bc0bb19', '2026-06-15 06:14:40.562328+00');
+INSERT INTO public.app_users (id, email, password_hash, full_name, phone, pin_hash, created_at) VALUES ('a0000000-0000-0000-0000-000000000003', 'driver@saferide.test', 'pbkdf2_sha256$200000$seedsaltdriver00$GmCr4H2kX/E4aT6whJEI/LDTB2xgfHaMtKXTTQlJ86w=', 'Daniel Kamau', '+254700000003', 'hmac_sha256$e41edd9db7b19f56dd1396dfafabc612d805c6050da15cc6b867e42a2bc0bb19', '2026-06-15 06:14:40.562328+00');
 
 
 --
@@ -248,7 +248,7 @@ INSERT INTO public.live_incidents (id, run_id, driver_id, driver_name, bus_id, b
 -- Data for Name: live_students; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.live_students (id, name, grade, parent_name, parent_phone, parent_phone2, parent_email, home_address, home_lat, home_lng, pickup_time, status, bus_id, school_id, boarding_stop_name, created_at) VALUES ('50000000-0000-0000-0000-000000000001', 'Faith Achieng', 'Grade 4', 'Amina Achieng', '+254700000002', NULL, 'and7005@gmail.com', 'Kilimani, Nairobi', -1.2902, 36.7823, '06:40', 'at-school', '146a1837-af5e-494c-8be6-f78db9c4280a', '5cae0000-0000-0000-0000-000000000001', 'Kilimani Stop', '2026-06-15 06:14:40.564728+00');
+INSERT INTO public.live_students (id, name, grade, parent_name, parent_phone, parent_phone2, parent_email, home_address, home_lat, home_lng, pickup_time, status, bus_id, school_id, boarding_stop_name, created_at) VALUES ('50000000-0000-0000-0000-000000000001', 'Faith Achieng', 'Grade 4', 'Amina Achieng', '+254700000002', NULL, 'parent@saferide.test', 'Kilimani, Nairobi', -1.2902, 36.7823, '06:40', 'at-school', '146a1837-af5e-494c-8be6-f78db9c4280a', '5cae0000-0000-0000-0000-000000000001', 'Kilimani Stop', '2026-06-15 06:14:40.564728+00');
 INSERT INTO public.live_students (id, name, grade, parent_name, parent_phone, parent_phone2, parent_email, home_address, home_lat, home_lng, pickup_time, status, bus_id, school_id, boarding_stop_name, created_at) VALUES ('50000000-0000-0000-0000-000000000003', 'Happiness Kenesa', 'Grade 5', 'Joseph Kenesa', '+254700000010', NULL, 'kenesa@example.com', 'Lavington, Nairobi', -1.2789, 36.7685, '06:48', 'at-school', '146a1837-af5e-494c-8be6-f78db9c4280a', '5cae0000-0000-0000-0000-000000000001', 'Lavington Stop', '2026-06-15 06:14:40.564728+00');
 INSERT INTO public.live_students (id, name, grade, parent_name, parent_phone, parent_phone2, parent_email, home_address, home_lat, home_lng, pickup_time, status, bus_id, school_id, boarding_stop_name, created_at) VALUES ('50000000-0000-0000-0000-000000000004', 'Kevin Mwangi', 'Grade 3', 'Lucy Mwangi', '+254700000011', NULL, 'lucy@example.com', 'Karen, Nairobi', -1.3283746, 36.7049676, '06:55', 'at-school', '146a1837-af5e-494c-8be6-f78db9c4280a', '5cae0000-0000-0000-0000-000000000001', NULL, '2026-06-15 06:14:40.564728+00');
 
@@ -474,7 +474,7 @@ END $$;
 
 -- Grace Njeri: Amina Achieng's bus-less child (bus_id is null on purpose).
 INSERT INTO public.live_students (id, name, grade, parent_name, parent_phone, parent_phone2, parent_email, home_address, home_lat, home_lng, pickup_time, status, bus_id, school_id, boarding_stop_name, created_at)
-VALUES ('50000000-0000-0000-0000-000000000005', 'Grace Njeri', 'Grade 1', 'Amina Achieng', '+254700000002', NULL, 'and7005@gmail.com', 'Karen, Nairobi', -1.319400, 36.706800, '07:00', 'at-school', NULL, '5cae0000-0000-0000-0000-000000000001', NULL, '2026-06-15 06:14:40.564728+00')
+VALUES ('50000000-0000-0000-0000-000000000005', 'Grace Njeri', 'Grade 1', 'Amina Achieng', '+254700000002', NULL, 'parent@saferide.test', 'Karen, Nairobi', -1.319400, 36.706800, '07:00', 'at-school', NULL, '5cae0000-0000-0000-0000-000000000001', NULL, '2026-06-15 06:14:40.564728+00')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.live_parent_students (id, parent_id, student_id)
@@ -539,7 +539,7 @@ ON CONFLICT (id) DO NOTHING;
 -- Ben Barasa: school B student whose parent email is Amina's — the seeded
 -- cross-school parent case (accepted link; pending flows are created in-test).
 INSERT INTO public.live_students (id, name, grade, parent_name, parent_phone, parent_email, home_address, home_lat, home_lng, pickup_time, status, bus_id, school_id)
-VALUES ('50000000-0000-0000-0000-00000000000b', 'Ben Barasa', 'Grade 2', 'Amina Achieng', '+254700000002', 'and7005@gmail.com', 'Langata, Nairobi', -1.361900, 36.744300, '06:50', 'at-school', '146a0000-0000-0000-0000-00000000000b', '5cae0000-0000-0000-0000-000000000002')
+VALUES ('50000000-0000-0000-0000-00000000000b', 'Ben Barasa', 'Grade 2', 'Amina Achieng', '+254700000002', 'parent@saferide.test', 'Langata, Nairobi', -1.361900, 36.744300, '06:50', 'at-school', '146a0000-0000-0000-0000-00000000000b', '5cae0000-0000-0000-0000-000000000002')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.live_parent_students (id, parent_id, student_id)

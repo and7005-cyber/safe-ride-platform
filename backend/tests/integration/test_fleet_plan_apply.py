@@ -65,7 +65,7 @@ pytestmark = pytest.mark.skipif(
 BASE = os.environ.get("INTEGRATION_API_URL", "http://localhost:9001")
 
 ADMIN = {"email": "admin@test.com", "password": "test1234."}
-PARENT = {"email": "and7005@gmail.com", "password": "Test1234"}
+PARENT = {"email": "parent@saferide.test", "password": "Test1234"}
 
 SCHOOL_LAT, SCHOOL_LNG = -1.3000, 36.8000
 EAST_HOMES = [(-1.290, 36.820), (-1.292, 36.824), (-1.288, 36.818), (-1.294, 36.822)]

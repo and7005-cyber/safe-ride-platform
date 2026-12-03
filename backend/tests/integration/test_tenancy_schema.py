@@ -140,6 +140,6 @@ def test_provider_health_covers_both_schools(conn):
 
 def test_signup_match_spans_schools(conn):
     schools = {str(r[1]) for r in conn.execute(
-        "select student_id, school_id from parent_signup_matches('and7005@gmail.com')"
+        "select student_id, school_id from parent_signup_matches('parent@saferide.test')"
     ).fetchall()}
     assert {SCHOOL_A_ID, SCHOOL_B_ID} <= schools
