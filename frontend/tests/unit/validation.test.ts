@@ -117,13 +117,21 @@ describe("bulkStudentRowError", () => {
     ).toBeNull();
   });
 
-  it("mirrors backend messages, labelled by name or row number", () => {
-    expect(bulkStudentRowError({ ...valid, grade: null }, 0)).toBe(
-      "Asha: missing required field (name, grade, parent name)",
+  it("names exactly the blank required fields, labelled by name or row number", () => {
+    expect(bulkStudentRowError({ ...valid, grade: null }, 0)).toBe("Asha: grade is missing");
+    expect(bulkStudentRowError({ ...valid, parent_name: "  " }, 0)).toBe(
+      "Asha: parent name is missing",
     );
-    expect(bulkStudentRowError({ ...valid, name: "" }, 2)).toBe(
-      "row 3: missing required field (name, grade, parent name)",
+    expect(bulkStudentRowError({ ...valid, grade: "", parent_name: null }, 0)).toBe(
+      "Asha: grade and parent name are missing",
     );
+    expect(bulkStudentRowError({ ...valid, name: "" }, 2)).toBe("row 3: name is missing");
+    expect(
+      bulkStudentRowError({ ...valid, name: null, grade: null, parent_name: null }, 4),
+    ).toBe("row 5: name, grade and parent name are missing");
+  });
+
+  it("keeps the backend's contact-presence messages", () => {
     expect(
       bulkStudentRowError({ ...valid, parent_phone: null, parent_phone2: "" }, 0),
     ).toBe("Asha: at least one parent phone is required");
@@ -132,15 +140,32 @@ describe("bulkStudentRowError", () => {
     ).toBe("Asha: at least one parent email is required");
   });
 
-  it("flags malformed phones and emails the backend would reject", () => {
-    expect(bulkStudentRowError({ ...valid, parent_phone: "12345" }, 0)).toBe(
-      "Asha: invalid parent 1 phone",
+  it("quotes a refused phone and says it must be a Kenyan mobile", () => {
+    const kenyan = "is not a Kenyan mobile number (use 0712 345 678 or +254712345678)";
+    // A UK mobile looks like a Kenyan one but has a digit too many.
+    expect(bulkStudentRowError({ ...valid, parent_phone: "07700 900123" }, 0)).toBe(
+      `Asha: parent 1 phone "07700 900123" ${kenyan}`,
+    );
+    expect(bulkStudentRowError({ ...valid, parent_phone2: " nope " }, 0)).toBe(
+      `Asha: parent 2 phone "nope" ${kenyan}`,
     );
     expect(
-      bulkStudentRowError({ ...valid, parent_phone2: "nope" }, 0),
-    ).toBe("Asha: invalid parent 2 phone");
+      bulkStudentRowError({ ...valid, parent_phone: "+44 7700 900123 (mobile, evenings only)" }, 0),
+    ).toBe(`Asha: parent 1 phone "+44 7700 900123 (mobile, even…" ${kenyan}`);
+  });
+
+  it("accepts the Kenyan forms a spreadsheet produces", () => {
+    for (const phone of ["0712 345 678", "712345678", "+254712345678", "254712345678", "0112-345-678"]) {
+      expect(bulkStudentRowError({ ...valid, parent_phone: phone }, 0)).toBeNull();
+    }
+  });
+
+  it("quotes a refused email", () => {
     expect(bulkStudentRowError({ ...valid, parent2_email: "not-an-email" }, 0)).toBe(
-      "Asha: invalid parent 2 email",
+      'Asha: parent 2 email "not-an-email" is not a valid email address',
+    );
+    expect(bulkStudentRowError({ ...valid, parent_email: "jane@example" }, 0)).toBe(
+      'Asha: parent 1 email "jane@example" is not a valid email address',
     );
   });
 });

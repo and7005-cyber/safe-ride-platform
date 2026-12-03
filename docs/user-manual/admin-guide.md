@@ -155,7 +155,7 @@ A driver's PIN works only at your school, so each driver's phone is set up for y
 
 ### Adding a driver and the PIN
 
-Click **Add Driver** and fill in **Full name**, **Email**, **Password** (min 6 characters — drivers can use this on the Email & Password tab, though most will only ever use the PIN), **Phone**, and the **Driver PIN**. A new PIN is **six digits**. Use **Generate** for a random six-digit PIN; it never makes one the app would refuse.
+Click **Add Driver** and fill in **Full name**, **Email**, **Password** (min 6 characters — drivers can use this on the Email & Password tab, though most will only ever use the PIN), **Phone** (optional; a Kenyan mobile number, such as `0712 345 678`), and the **Driver PIN**. A new PIN is **six digits**. Use **Generate** for a random six-digit PIN; it never makes one the app would refuse.
 
 **Save** stays unavailable until the PIN is right, with the reason under the field: **"PIN must be 6 digits"**, or **"That PIN is too easy to guess"** for repeated digits (`111111`), runs (`123456`, `654321`), a repeated pattern (`121212`, `123123`) and a few other common choices. Drivers who had a shorter PIN before December 2026 keep signing in with it until you give them a new one.
 
@@ -198,6 +198,13 @@ Click **Add Student** and fill in:
 ### Bulk upload
 
 **Bulk Upload** accepts a `.csv` or `.xlsx` file — click **Download template** for the exact format. Columns: `name, grade, parent_name, parent_phone, parent_email, parent2_name, parent_phone2, parent2_email, home_address, home_lat, home_lng, pickup_time`. Bad rows are reported individually and never block the good ones.
+
+**What each row needs.** These are checked as soon as you choose the file:
+- a **name**, a **grade** and a **parent name** of its own (siblings each repeat their parent's name);
+- at least one parent phone and one parent email across the two parents;
+- **Kenyan mobile numbers** for the phones: `0712 345 678`, `+254712345678`, or `712345678` (how Excel stores a typed `0712…`). A UK mobile such as `07700 900123` looks similar but has one digit too many, and is refused like a landline.
+
+A row that breaks a rule is listed by name with the cell to fix, for example *parent 1 phone "07700 900123" is not a Kenyan mobile number* or *grade is missing*, and is left out. Fix the file and choose it again. If you import the good rows first, the corrected file then lists them as already enrolled: choose **Skip** for each (see duplicates below).
 
 **File limits:** one file holds at most **500 rows** (one student per row) and is at most **2 MB**. A larger file is refused before anything is sent — split it and upload each part. Only the first sheet of an `.xlsx` file is read. An older Excel file (`.xls`) is refused with "Save the file as .xlsx or .csv first": open it in Excel or Google Sheets and save it in one of those formats.
 

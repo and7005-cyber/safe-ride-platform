@@ -274,6 +274,35 @@ describe("BulkUploadDialog", () => {
     }
   });
 
+  it("leaves out rows it can't send, saying which cell to fix and how", async () => {
+    // The onboarding rehearsal's file (2026-12-03): a UK mobile and a blank grade.
+    const csv = [
+      HEADER,
+      'Test Pupil 1,Grade 3,Test Parent 1,0712 345 678,parent1@saferide.test,"1 Sample Lane, Testville",-1.2,36.7',
+      'Test Pupil 2,Grade 3,Test Parent 2,07700 900123,parent2@saferide.test,"2 Sample Lane, Testville",,',
+      'Test Pupil 3,,Test Parent 3,0712 345 678,parent3@saferide.test,"3 Sample Lane, Testville",,',
+    ].join("\n");
+    renderDialog();
+    chooseFile(fileOf("pupils.csv", csv));
+
+    expect(await screen.findByTestId("bulk-triage-summary")).toHaveTextContent(
+      "1 located · 0 to confirm · 0 not located",
+    );
+    expect(screen.getByText("2 row error(s):")).toBeInTheDocument();
+    expect(screen.getByTestId("bulk-row-errors-hint")).toHaveTextContent(
+      "These rows are left out. Fix them in the file and choose it again.",
+    );
+    expect(
+      screen.getByText(
+        'Test Pupil 2: parent 1 phone "07700 900123" is not a Kenyan mobile number (use 0712 345 678 or +254712345678)',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Test Pupil 3: grade is missing")).toBeInTheDocument();
+    const validates = calls("/api/students/bulk/validate");
+    expect(validates).toHaveLength(1);
+    expect(validates[0][1].students.map((s: Row) => s.name)).toEqual(["Test Pupil 1"]);
+  });
+
   it("refuses a 501-row file before any request, naming the cap", async () => {
     renderDialog();
     chooseFile(fileOf("pupils.csv", csvOf(501)));

@@ -88,16 +88,40 @@ export interface BulkStudentRow extends ParentContactFields {
   parent2_name?: string | null;
 }
 
+const BULK_REQUIRED: ReadonlyArray<["name" | "grade" | "parent_name", string]> = [
+  ["name", "name"],
+  ["grade", "grade"],
+  ["parent_name", "parent name"],
+];
+
+/** "a", "a and b", "a, b and c". */
+function spokenList(items: string[]): string {
+  if (items.length < 2) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** A refused cell as typed, in quotes, cut short so one stray value can't flood the list. */
+function quotedCell(raw: string | null | undefined): string {
+  const text = String(raw ?? "").trim();
+  return `"${text.length > 30 ? `${text.slice(0, 29)}…` : text}"`;
+}
+
 /**
- * Per-row bulk-upload validation mirroring the backend's `/api/students/bulk`
- * row checks (same messages, same "first failure wins" behaviour, plus the
- * phone/email format checks `_clean_student` would reject server-side).
+ * Per-row bulk-upload validation: the backend's `/api/students/bulk` row
+ * rules (first failure wins, plus the phone/email format checks
+ * `_clean_student` would reject server-side). Only rows that pass go to the
+ * server, so this wording is what the office reads, and it is more specific
+ * than the server's: it names the blank fields and quotes a refused phone or
+ * email, so the cell can be found and fixed. The onboarding rehearsal of
+ * 2026-12-03 stalled on "missing required field (name, grade, parent name)"
+ * and "invalid parent 1 phone" for a UK number.
  * Returns a "label: message" string, or null when the row is uploadable.
  */
 export function bulkStudentRowError(row: BulkStudentRow, index: number): string | null {
   const label = present(row.name) ? String(row.name) : `row ${index + 1}`;
-  if (!present(row.name) || !present(row.grade) || !present(row.parent_name)) {
-    return `${label}: missing required field (name, grade, parent name)`;
+  const missing = BULK_REQUIRED.filter(([key]) => !present(row[key])).map(([, field]) => field);
+  if (missing.length) {
+    return `${label}: ${spokenList(missing)} ${missing.length === 1 ? "is" : "are"} missing`;
   }
   if (!present(row.parent_phone) && !present(row.parent_phone2)) {
     return `${label}: at least one parent phone is required`;
@@ -105,14 +129,21 @@ export function bulkStudentRowError(row: BulkStudentRow, index: number): string 
   if (!present(row.parent_email) && !present(row.parent2_email)) {
     return `${label}: at least one parent email is required`;
   }
-  const formatChecks: Array<[string | null, string]> = [
-    [phoneError(row.parent_phone), "parent 1 phone"],
-    [phoneError(row.parent_phone2), "parent 2 phone"],
-    [emailError(row.parent_email), "parent 1 email"],
-    [emailError(row.parent2_email), "parent 2 email"],
+  const phones: Array<[string | null | undefined, string]> = [
+    [row.parent_phone, "parent 1 phone"],
+    [row.parent_phone2, "parent 2 phone"],
   ];
-  for (const [error, field] of formatChecks) {
-    if (error) return `${label}: invalid ${field}`;
+  for (const [value, field] of phones) {
+    if (phoneError(value)) {
+      return `${label}: ${field} ${quotedCell(value)} is not a Kenyan mobile number (use 0712 345 678 or +254712345678)`;
+    }
+  }
+  const emails: Array<[string | null | undefined, string]> = [
+    [row.parent_email, "parent 1 email"],
+    [row.parent2_email, "parent 2 email"],
+  ];
+  for (const [value, field] of emails) {
+    if (emailError(value)) return `${label}: ${field} ${quotedCell(value)} is not a valid email address`;
   }
   return null;
 }

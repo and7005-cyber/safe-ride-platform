@@ -315,7 +315,8 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
             Upload a .csv or .xlsx file of up to {MAX_SPREADSHEET_ROWS} rows
             ({MAX_SPREADSHEET_MB} MB). Each row needs a name, grade, and parent name, plus at
             least one parent phone and one parent email across the two parents
-            (parent_phone/parent_phone2, parent_email/parent2_email). Routes are not part of
+            (parent_phone/parent_phone2, parent_email/parent2_email). Phones must be Kenyan
+            mobile numbers, such as 0712 345 678 or +254712345678. Routes are not part of
             the upload — they come from the fleet plan. Every imported student is enrolled at
             this school.
           </DialogDescription>
@@ -340,6 +341,9 @@ export function BulkUploadDialog({ open, onOpenChange }: { open: boolean; onOpen
           {clientErrors.length > 0 && (
             <div className="rounded-md border p-3 text-sm">
               <p className="font-medium text-destructive">{clientErrors.length} row error(s):</p>
+              <p className="text-muted-foreground" data-testid="bulk-row-errors-hint">
+                These rows are left out. Fix them in the file and choose it again.
+              </p>
               <ul className="ml-4 list-disc text-muted-foreground">
                 {clientErrors.map((e, i) => <li key={i}>{e}</li>)}
               </ul>
