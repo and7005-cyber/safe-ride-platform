@@ -216,3 +216,30 @@ Wednesday 2 December 2026, on the user's go. Each step used a checkout of `main`
   | Errors and alarms | 0 `ERROR`/`Traceback` lines. Alarms 18 of 18 `OK` (af-south-1), 4 of 4 `OK` (us-east-1). Health `1f71ecf`. |
 
 - **Rollback:** redeploy the frontend from `release/2`, or both stacks from `release/1b.1` then `release/1b` as above.
+
+## Release 2.2 (deployed 2026-12-03)
+
+- **Why:** entry 2 of the onboarding rehearsal log (`docs/runbooks/go-live-msingi-bora.md`). Kuumbai's import stalled on "missing required field (name, grade, parent name)", which didn't say which field, and "invalid parent 1 phone" for a UK number.
+- **Change:** the import's own row checks, which decide what the office reads, now:
+  - name the blank fields ("grade is missing");
+  - quote a refused phone or email, saying a phone must be a Kenyan mobile;
+  - say the listed rows are left out, and to fix the file and choose it again.
+
+  The dialog's intro and the admin guide state the phone rule. Frontend only: the server's messages are unchanged, nothing on the backend was redeployed, and health still reports `1f71ecf`.
+- **Code:** PR #35 (`89eb752`), merged 2026-12-03 as `9225d89`, tree identical. Tag `release/2.2` = `9225d89`, replacing `release/2.1` for the frontend.
+- **Tests:**
+  - vitest 504 passed, 4 new: blank fields named, a UK mobile and a long cell quoted, Kenyan spreadsheet forms accepted, and the dialog sending only the good row;
+  - `scripts/certify.sh`: backend unit 1098, integration 697, typecheck, vitest 504 and build all passed. Playwright had 110 of 111: `driver-pings.spec.ts:405` failed with `socket hang up` on the local API during a login, in a flow this change doesn't touch;
+  - after a seed reset, the full Playwright suite passed 111 of 111 (5.9 min), and the seed was reset again.
+- **Before the deploy:** `npm ci`. `npm audit --omit=dev` lists the same 7 packages as the accepted list. `websocket-driver` now lists one more related advisory, with the same reasoning: the built bundle holds no `websocket-driver`, `faye-websocket` or `@grpc` code (searched 2026-12-03). The user accepted it before the deploy.
+- **Frontend deploy:** 12:17:44–12:18:01Z. "No changes to deploy", sync, invalidation. The site serves `assets/index-CT8heRw4.js`, which holds the new wording and no "missing required field"; `index-B1XsHG3u.js` was removed.
+- **Go**, in the director's browser after reopening the app, with the 3-row synthetic file (one good row with coordinates, one UK mobile, one blank grade):
+
+  | Item | Result |
+  |---|---|
+  | Row errors | 2, under "These rows are left out…": the UK number quoted as not a Kenyan mobile, and "grade is missing". Seen by the user. |
+  | Check | One `POST /api/students/bulk/validate` at 12:21:52Z, 200, 21 ms. Triage: 1 located. |
+  | Nothing imported | Closed with **Done**. No `POST /api/students/bulk`; the school still lists 3 students. |
+  | Errors and alarms | 0 `ERROR`/`Traceback` lines since the deploy. Alarms 18 of 18 `OK` (af-south-1) and 4 of 4 `OK` (us-east-1). Health `1f71ecf`. |
+
+- **Rollback:** redeploy the frontend from `release/2.1`.
