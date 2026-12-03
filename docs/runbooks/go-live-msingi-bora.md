@@ -86,7 +86,7 @@ Before starting:
    - the guide section is admin guide, "Bulk upload".
 6. Create the morning and afternoon routes with their stops (admin guide, "Routes", "Fleet Plan" or "Route planner").
 7. Share the driver code with the driver (admin guide, "Share the driver code"). The phone is set up with the **code first, then the PIN**.
-8. The tester signs up as a parent with the email from step 5 and confirms it. The Parents page shows them **Registered** (admin guide, "Parents").
+8. The tester signs up as a parent with the email from step 5 and confirms it. The Parents page shows them **Registered** (admin guide, "Parents"). The tester then turns on push notifications (parent guide, "Turning on push notifications"; on an iPhone, Add to Home Screen first).
 9. Dry run: the driver signs in and sees the bus and route on Home, and the parent sees the child on Track.
 10. Step out (provider guide).
 
@@ -96,9 +96,21 @@ Before starting:
 
 ### Rehearsal log
 
+**Rehearsal 1, Thu 3 Dec, 11:01–11:33 UTC (32 minutes):** sign-in and step-in 11:01, settings 11:02, driver 11:04, bus 11:05, import 11:17, Fleet Plan applied 11:21 (2 routes), driver PIN sign-in 11:24, parent signed up and confirmed by 11:30, step-out 11:33.
+- **Done when: met.** The `golive` answer after it: 1 bus, 2 routes, 8 stops, 3 students, 1 parent linked and verified, 1 driver with a PIN who has signed in. Msingi Bora's `golive` is identical to its reading after the clear.
+- **Dry run.** The driver also ran the morning route from a desk (11:31–11:33):
+  - 4 of 4 stops, 3 of 3 children with an outcome;
+  - 4 alerts in the parent's feed;
+  - 3 exceptions: repeated coordinates, two unverified stops and one child away. They are the expected result of a run from a desk, not faults.
+  - The office marks them reviewed in Run History, so the first test day starts clean.
+- **Server.** 835 requests answered 2xx and 0 answered 5xx. The 11 4xx answers are entries 1 and 4, plus 6 × 403 at the step-out (expected). One `WARNING` at 11:19: a database connection retried, as about every other day since 24 November, with no failed request. 18 of 18 alarms `OK` after it.
+
 | # | Step | Guide section | What happened | Fix (guide or app, with the PR or release) | Closed |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | 3 | Admin guide, "Adding a driver and the PIN" | The first **Add Driver** was refused by the server (400, 11:04:20) and the second try went through 16 s later. The cause is still to be confirmed with Kuumbai. The server refuses an email that is already in use, a phone that isn't a Kenyan mobile, and a password under 6 characters. The guide never says the phone must be a Kenyan mobile. | Open | |
+| 2 | 5 | Admin guide, "Bulk upload" | All three rows were stopped before the check. One said "invalid parent 1 phone" and two said "missing required field (name, grade, parent name)". The message doesn't say *which* field is missing (each row has a name, so the grade or the parent name was blank). Neither the phone message nor the guide says the phone must be a Kenyan mobile. The second try fixed the blank fields and the first row's phone, then located that row, but the other two rows still said "invalid parent 1 phone". A third try with Kenyan mobiles imported all 3. | Open | |
+| 3 | 8–9 | Parent guide, "Turning on push notifications" | The parent signed up and confirmed, but didn't turn on push notifications. All 4 dry-run alerts reached the Alerts feed, and the server logged "no devices" for each push. A test run is clean only if the alerts also arrive on the phone. | Runbook: step 8 now includes turning on notifications. The test parent turns them on before Mon 7 Dec (on an iPhone, Add to Home Screen first). | |
+| 4 | 6 | (server log only) | After **Apply**, the Fleet Plan page asked for the applied draft's review 4 times and got 404 each time. Nothing showed on screen as far as we know, and 404s don't count toward the client-error alarm. | Not needed before go-live; on the after-go-live list. | 2026-12-03 |
 
 ## 3. The two-week test (U8, Mon 7 – Fri 18 December)
 
@@ -183,7 +195,8 @@ Written to `docs/validation/2026-12-30-go-live-readiness.md`:
 - **Health:**
   - alarms are `OK`;
   - the last nightly retention run is `ok` (`hardening` `last-retention-run`);
-  - `./scripts/verify-db.sh --strict hardening` exits 0.
+  - `./scripts/verify-db.sh --strict hardening` exits 0;
+  - the API's database connection warnings (`error connecting in 'pool-1'`, about one every other day since 24 November) still match no failed request.
 - **Infrastructure:**
   - certificates run to June 2027 (renewed 2026-12-01);
   - database storage has headroom;
