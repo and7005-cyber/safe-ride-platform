@@ -1473,3 +1473,27 @@ change is a comment, so it is not redeployed: health keeps reporting
     (`platform.report` `durationMs`), with no "Not checked in time" row;
   - close the dialog with **Done**: nothing is imported.
 - **No-Go:** redeploy the frontend from `release/2`.
+
+### Release 2.2 (import row messages name the cell to fix)
+
+Frontend only, from the onboarding rehearsal of 3 December (runbook
+`go-live-msingi-bora.md`, entry 2). The import's own row checks:
+- name the blank fields ("grade is missing") instead of "missing required
+  field (name, grade, parent name)";
+- quote a refused phone or email and say a phone must be a Kenyan mobile;
+- say the listed rows are left out, and to fix the file and choose it again.
+
+The dialog's intro names the phone rule too. The server's messages are
+unchanged and nothing on the backend is redeployed: health keeps reporting
+`1f71ecf`. From `release/2.2`:
+- **Before:** `npm ci`, then `npm audit --omit=dev` against the accepted list.
+- **Frontend:** expect "No changes to deploy", then the dist check, the sync
+  and the invalidation.
+- **Go**, signed in at Voluntari Academy, with the 3-row smoke file (one good
+  row with coordinates, one UK mobile, one blank grade):
+  - the dialog lists 2 row errors, quoting `"07700 900123"` as not a Kenyan
+    mobile and saying "grade is missing", under the "left out" line;
+  - the API log shows one `POST /api/students/bulk/validate`, and the triage
+    says 1 located;
+  - close the dialog with **Done**: nothing is imported.
+- **No-Go:** redeploy the frontend from `release/2.1`.
